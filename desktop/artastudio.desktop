@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=ArtaStudio
+Comment=AI Web Development Suite with Autonomous Workers
+Exec=artastudio %U
+Icon=artastudio
+Terminal=false
+Type=Application
+Categories=Development;IDE;
+StartupWMClass=artastudio
+StartupNotify=true
+MimeType=x-scheme-handler/artastudio;

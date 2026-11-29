@@ -1,0 +1,10 @@
+{
+  "appId": "com.artastudio.app",
+  "appName": "ArtaStudio",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  }
+}

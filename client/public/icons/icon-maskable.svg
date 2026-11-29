@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Full-Bleed Background Gradient -->
+    <linearGradient id="bg-maskable" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0e1626"/>
+      <stop offset="40%" stop-color="#0a0f19"/>
+      <stop offset="100%" stop-color="#04070d"/>
+    </linearGradient>
+
+    <!-- Emerald Pillar Gradient -->
+    <linearGradient id="emerald-maskable" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="45%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+
+    <!-- Amber Pillar Gradient -->
+    <linearGradient id="amber-maskable" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="45%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+
+    <!-- Terminal Cursor Beam Gradient -->
+    <linearGradient id="cursor-maskable" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="45%" stop-color="#34d399"/>
+      <stop offset="55%" stop-color="#fde047"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+
+    <!-- Code Brackets Gradients -->
+    <linearGradient id="bracket-l-m" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6ee7b7"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="bracket-r-m" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+
+    <!-- Glow Filters -->
+    <filter id="glow-maskable" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="glow-intense-m" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="14" result="blur1"/>
+      <feGaussianBlur stdDeviation="4" result="blur2"/>
+      <feMerge>
+        <feMergeNode in="blur1"/>
+        <feMergeNode in="blur2"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Full Bleed Edge-to-Edge Background for Android Adaptive Masking -->
+  <rect width="512" height="512" fill="url(#bg-maskable)"/>
+
+  <!-- Subtle Cyber Grid Background -->
+  <g opacity="0.05" stroke="#38bdf8" stroke-width="1">
+    <line x1="128" y1="0" x2="128" y2="512" stroke-dasharray="6 6"/>
+    <line x1="256" y1="0" x2="256" y2="512" stroke-dasharray="6 6"/>
+    <line x1="384" y1="0" x2="384" y2="512" stroke-dasharray="6 6"/>
+    <line x1="0" y1="128" x2="512" y2="128" stroke-dasharray="6 6"/>
+    <line x1="0" y1="256" x2="512" y2="256" stroke-dasharray="6 6"/>
+    <line x1="0" y1="384" x2="512" y2="384" stroke-dasharray="6 6"/>
+  </g>
+
+  <!-- Scaled Core Graphics: strictly inside the 20% Safe Zone (radius ≤ 204.8px) -->
+  <g transform="translate(256 256) scale(0.76) translate(-256 -256)">
+    <!-- Ambient Light Orbs -->
+    <circle cx="184" cy="240" r="140" fill="#10b981" opacity="0.2" filter="url(#glow-intense-m)"/>
+    <circle cx="328" cy="240" r="140" fill="#f59e0b" opacity="0.2" filter="url(#glow-intense-m)"/>
+
+    <!-- Left Code Bracket < -->
+    <path d="M 142,204 L 96,256 L 142,308" fill="none" stroke="url(#bracket-l-m)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow-maskable)"/>
+
+    <!-- Right Code Bracket > -->
+    <path d="M 370,204 L 416,256 L 370,308" fill="none" stroke="url(#bracket-r-m)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow-maskable)"/>
+
+    <!-- Geometric 'A' Body -->
+    <!-- Left Leg: Emerald Cyber Pillar -->
+    <path d="M 250,76 L 214,76 L 118,424 L 180,424 L 214,306 L 250,184 Z" fill="url(#emerald-maskable)" filter="url(#glow-maskable)"/>
+    <path d="M 248,84 L 220,84 L 130,416 L 172,416" fill="none" stroke="#6ee7b7" stroke-width="2.5" opacity="0.45"/>
+
+    <!-- Right Leg: Amber Cyber Pillar -->
+    <path d="M 262,76 L 298,76 L 394,424 L 332,424 L 298,306 L 262,184 Z" fill="url(#amber-maskable)" filter="url(#glow-maskable)"/>
+    <path d="M 264,84 L 292,84 L 382,416 L 340,416" fill="none" stroke="#fef08a" stroke-width="2.5" opacity="0.45"/>
+
+    <!-- Terminal Crossbar Cursor Beam -->
+    <rect x="170" y="298" width="172" height="24" rx="6" fill="url(#cursor-maskable)" filter="url(#glow-intense-m)"/>
+    <rect x="174" y="302" width="164" height="8" rx="3" fill="#ffffff" opacity="0.4"/>
+
+    <!-- Terminal Command Prompt Chevron > in upper aperture -->
+    <path d="M 242,192 L 270,218 L 242,244" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow-intense-m)"/>
+  </g>
+</svg>

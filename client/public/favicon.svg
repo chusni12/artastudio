@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <defs>
+    <!-- Background Gradient -->
+    <linearGradient id="fav-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0e1626"/>
+      <stop offset="50%" stop-color="#0a0f19"/>
+      <stop offset="100%" stop-color="#050810"/>
+    </linearGradient>
+
+    <!-- Emerald Leg Gradient -->
+    <linearGradient id="fav-emerald" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+
+    <!-- Amber Leg Gradient -->
+    <linearGradient id="fav-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+
+    <!-- Cursor Gradient -->
+    <linearGradient id="fav-cursor" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="50%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded Tab Icon Base -->
+  <rect width="32" height="32" rx="7" fill="url(#fav-bg)"/>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="6.5" fill="none" stroke="#1e293b" stroke-width="1" stroke-opacity="0.6"/>
+
+  <!-- Ambient Glow -->
+  <circle cx="11" cy="15" r="8" fill="#10b981" opacity="0.22"/>
+  <circle cx="21" cy="15" r="8" fill="#f59e0b" opacity="0.22"/>
+
+  <!-- Left Code Bracket < -->
+  <path d="M 7.5,12.5 L 5,16 L 7.5,19.5" fill="none" stroke="#34d399" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Right Code Bracket > -->
+  <path d="M 24.5,12.5 L 27,16 L 24.5,19.5" fill="none" stroke="#fbbf24" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Bold Geometric 'A' Body -->
+  <!-- Left Leg: Emerald -->
+  <path d="M 15.5,5 L 12.8,5 L 7.2,27 L 11,27 L 13.2,18.8 L 15.5,11.2 Z" fill="url(#fav-emerald)"/>
+
+  <!-- Right Leg: Amber -->
+  <path d="M 16.5,5 L 19.2,5 L 24.8,27 L 21,27 L 18.8,18.8 L 16.5,11.2 Z" fill="url(#fav-amber)"/>
+
+  <!-- Terminal Crossbar Cursor -->
+  <rect x="10" y="18.2" width="12" height="2.6" rx="1" fill="url(#fav-cursor)"/>
+  <rect x="10.5" y="18.6" width="11" height="1" rx="0.5" fill="#ffffff" opacity="0.5"/>
+
+  <!-- Terminal Command Prompt Chevron > in upper aperture -->
+  <path d="M 14.8,12 L 17.2,14 L 14.8,16" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
