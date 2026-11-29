@@ -194,7 +194,10 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
       fontFamily: '"JetBrains Mono", Menlo, Monaco, Consolas, "Courier New", monospace',
       allowProposedApi: true,
       convertEol: false,
-      scrollback: 5000,
+      scrollback: 10000,
+      smoothScrollDuration: 100,
+      scrollSensitivity: 2,
+      fastScrollSensitivity: 5,
       theme: {
         background: '#0a0f19',
         foreground: '#f1f5f9',
@@ -230,6 +233,37 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
       }
     });
 
+    // Dukungan scroll roda mouse (Wheel/Trackpad) untuk Desktop/Laptop
+    const handleWheel = (e: WheelEvent) => {
+      // Cegah browser mengabaikan wheel karena container luar overflow:hidden
+      e.preventDefault();
+      e.stopPropagation();
+
+      const isAltBuffer = term.buffer.active.type === 'alternate';
+      const isMouseTracking = term.modes.mouseTrackingMode !== 'none';
+      const isTUI = isAltBuffer || isMouseTracking;
+
+      if (!isTUI) {
+        // Mode buffer shell normal (bash / output riwayat log): Gulirkan xterm lines
+        const lines = Math.round(e.deltaY / 20) || (e.deltaY < 0 ? -1 : 1);
+        term.scrollLines(lines);
+      } else {
+        // Mode TUI interaktif (OpenCode / agy): Kirim PageUp / PageDown
+        const key = e.deltaY < 0 ? '\x1b[5~' : '\x1b[6~';
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          wsRef.current.send(
+            JSON.stringify({
+              channel: 'terminal',
+              action: 'input',
+              sessionId: sessId,
+              data: key,
+            })
+          );
+        }
+      }
+    };
+    termDiv.addEventListener('wheel', handleWheel, { passive: false });
+
     // Dukungan scroll sentuh untuk HP Android / Touch Screen
     let touchStartY = 0;
     termDiv.addEventListener(
@@ -249,24 +283,24 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
           const touchY = e.touches[0].clientY;
           const diff = touchStartY - touchY;
 
-          // Jika TUI sedang aktif dan menggunakan mouse tracking, biarkan atau kirim scroll
           if (Math.abs(diff) > 16) {
             const lines = Math.round(diff / 16);
-            if (term.modes.mouseTrackingMode !== 'none') {
-              // Di TUI (seperti opencode/agy/less): Kirim panah ke PTY untuk navigasi list
-              const key = lines > 0 ? '\x1b[B' : '\x1b[A';
-              const count = Math.min(Math.abs(lines), 3);
-              for (let i = 0; i < count; i++) {
-                if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-                  wsRef.current.send(
-                    JSON.stringify({
-                      channel: 'terminal',
-                      action: 'input',
-                      sessionId: sessId,
-                      data: key,
-                    })
-                  );
-                }
+            const isAltBuffer = term.buffer.active.type === 'alternate';
+            const isMouseTracking = term.modes.mouseTrackingMode !== 'none';
+            const isTUI = isAltBuffer || isMouseTracking;
+
+            if (isTUI) {
+              // Di TUI (seperti opencode/agy): Kirim PageUp / PageDown
+              const key = lines > 0 ? '\x1b[6~' : '\x1b[5~';
+              if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                wsRef.current.send(
+                  JSON.stringify({
+                    channel: 'terminal',
+                    action: 'input',
+                    sessionId: sessId,
+                    data: key,
+                  })
+                );
               }
             } else {
               // Di buffer terminal biasa: Gulir halaman ke atas/bawah
@@ -561,6 +595,41 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
     terminalInstances.current.get(currentSessionId)?.term.focus();
   };
 
+  // Helper navigasi scroll serbaguna (mendukung buffer normal & alternate screen TUI seperti opencode)
+  const handleScrollAction = (direction: 'up' | 'down') => {
+    const inst = terminalInstances.current.get(currentSessionId);
+    if (!inst) return;
+    const isAltBuffer = inst.term.buffer.active.type === 'alternate';
+    const isMouseTracking = inst.term.modes.mouseTrackingMode !== 'none';
+    const isTUI = isAltBuffer || isMouseTracking;
+
+    if (isTUI) {
+      // Dalam TUI (opencode / agy / less): kirim PageUp / PageDown
+      sendKey(direction === 'up' ? '\x1b[5~' : '\x1b[6~');
+    } else {
+      // Dalam buffer shell biasa: gulir buffer xterm
+      inst.term.scrollLines(direction === 'up' ? -12 : 12);
+    }
+  };
+
+  const handleScrollToEdge = (edge: 'top' | 'bottom') => {
+    const inst = terminalInstances.current.get(currentSessionId);
+    if (!inst) return;
+    const isAltBuffer = inst.term.buffer.active.type === 'alternate';
+    const isMouseTracking = inst.term.modes.mouseTrackingMode !== 'none';
+    const isTUI = isAltBuffer || isMouseTracking;
+
+    if (isTUI) {
+      sendKey(edge === 'top' ? '\x1b[H' : '\x1b[F');
+    } else {
+      if (edge === 'top') {
+        inst.term.scrollToTop();
+      } else {
+        inst.term.scrollToBottom();
+      }
+    }
+  };
+
   // State untuk input teks mobile langsung
   const [mobileInputText, setMobileInputText] = useState('');
 
@@ -743,6 +812,33 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
           >
             Clear
           </button>
+
+          {/* Quick Scroll Header Buttons */}
+          <div className="flex items-center gap-1 border-l border-slate-800/80 pl-1.5 ml-0.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleScrollAction('up');
+              }}
+              className="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 font-mono transition-colors cursor-pointer"
+              title="Gulir Layar ke Atas (Page Up / Scroll Up)"
+            >
+              ▲ Scroll
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleScrollAction('down');
+              }}
+              className="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 font-mono transition-colors cursor-pointer"
+              title="Gulir Layar ke Bawah (Page Down / Scroll Down)"
+            >
+              ▼
+            </button>
+          </div>
+
           <div className="flex items-center gap-1.5 text-[10px] text-emerald-400 font-mono">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span>TTY</span>
@@ -821,6 +917,7 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
             type="button"
             onClick={() => sendKey('\x1b[A')}
             className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 active:scale-95 shrink-0"
+            title="Panah Atas (Up Arrow)"
           >
             ↑
           </button>
@@ -828,42 +925,41 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
             type="button"
             onClick={() => sendKey('\x1b[B')}
             className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 active:scale-95 shrink-0"
+            title="Panah Bawah (Down Arrow)"
           >
             ↓
           </button>
           <button
             type="button"
-            onClick={() => {
-              const inst = terminalInstances.current.get(currentSessionId);
-              if (inst) {
-                if (inst.term.modes.mouseTrackingMode !== 'none') {
-                  sendKey('\x1b[5~'); // Page Up untuk TUI
-                } else {
-                  inst.term.scrollLines(-15);
-                }
-              }
-            }}
-            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 active:scale-95 shrink-0"
+            onClick={() => handleScrollAction('up')}
+            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold active:scale-95 shrink-0"
             title="Gulir ke Atas (Page Up)"
           >
-            PgUp ⇞
+            ▲ PgUp ⇞
           </button>
           <button
             type="button"
-            onClick={() => {
-              const inst = terminalInstances.current.get(currentSessionId);
-              if (inst) {
-                if (inst.term.modes.mouseTrackingMode !== 'none') {
-                  sendKey('\x1b[6~'); // Page Down untuk TUI
-                } else {
-                  inst.term.scrollLines(15);
-                }
-              }
-            }}
-            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 active:scale-95 shrink-0"
+            onClick={() => handleScrollAction('down')}
+            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold active:scale-95 shrink-0"
             title="Gulir ke Bawah (Page Down)"
           >
-            PgDn ⇟
+            ▼ PgDn ⇟
+          </button>
+          <button
+            type="button"
+            onClick={() => handleScrollToEdge('top')}
+            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 active:scale-95 shrink-0"
+            title="Lompat ke Paling Atas (Home)"
+          >
+            ⤒ Top
+          </button>
+          <button
+            type="button"
+            onClick={() => handleScrollToEdge('bottom')}
+            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-200 active:scale-95 shrink-0"
+            title="Lompat ke Paling Bawah (End)"
+          >
+            ⤓ End
           </button>
         </div>
       </div>

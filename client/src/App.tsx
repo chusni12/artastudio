@@ -49,6 +49,14 @@ import {
   Monitor,
   Tablet,
   Smartphone,
+  Maximize2,
+  Minimize2,
+  Save,
+  RotateCcw,
+  Layout,
+  Check,
+  ChevronDown,
+  LogOut,
 } from 'lucide-react';
 import type {
   RepoProject,
@@ -296,6 +304,108 @@ export default function App() {
   const [chatWidthPercent, setChatWidthPercent] = useState<number>(30);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [middlePanelMode, setMiddlePanelMode] = useState<'terminal' | 'chat'>('terminal');
+
+  // Window Layout & Fullscreen Management State
+  const [isWindowMenuOpen, setIsWindowMenuOpen] = useState<boolean>(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [windowToast, setWindowToast] = useState<string | null>(null);
+  const windowMenuRef = useRef<HTMLDivElement>(null);
+
+  // Monitor native browser fullscreen changes
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  // Close window menu when clicked outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (windowMenuRef.current && !windowMenuRef.current.contains(e.target as Node)) {
+        setIsWindowMenuOpen(false);
+      }
+    };
+    if (isWindowMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [isWindowMenuOpen]);
+
+  // Load saved layout on initial render
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('artastudio_saved_window_layout');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.isSidebarOpen === 'boolean') setIsSidebarOpen(parsed.isSidebarOpen);
+        if (typeof parsed.isChatOpen === 'boolean') setIsChatOpen(parsed.isChatOpen);
+        if (typeof parsed.chatWidthPercent === 'number' && parsed.chatWidthPercent >= 15 && parsed.chatWidthPercent <= 85) {
+          setChatWidthPercent(parsed.chatWidthPercent);
+        }
+      }
+    } catch (_) {}
+  }, []);
+
+  // Save current window layout
+  const handleSaveWindowLayout = () => {
+    try {
+      localStorage.setItem(
+        'artastudio_saved_window_layout',
+        JSON.stringify({
+          isSidebarOpen,
+          isChatOpen,
+          chatWidthPercent,
+        })
+      );
+      setWindowToast('Tata letak jendela berhasil disimpan!');
+      setTimeout(() => setWindowToast(null), 3000);
+      setIsWindowMenuOpen(false);
+    } catch (_) {}
+  };
+
+  // Restore saved layout
+  const handleRestoreSavedLayout = () => {
+    try {
+      const raw = localStorage.getItem('artastudio_saved_window_layout');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.isSidebarOpen === 'boolean') setIsSidebarOpen(parsed.isSidebarOpen);
+        if (typeof parsed.isChatOpen === 'boolean') setIsChatOpen(parsed.isChatOpen);
+        if (typeof parsed.chatWidthPercent === 'number') setChatWidthPercent(parsed.chatWidthPercent);
+        setWindowToast('Tata letak jendela dipulihkan!');
+        setTimeout(() => setWindowToast(null), 2500);
+      } else {
+        setWindowToast('Belum ada tata letak yang disimpan.');
+        setTimeout(() => setWindowToast(null), 2500);
+      }
+      setIsWindowMenuOpen(false);
+    } catch (_) {}
+  };
+
+  // Reset layout to default (and exit fullscreen if active)
+  const handleResetLayout = () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    setIsSidebarOpen(true);
+    setIsChatOpen(true);
+    setChatWidthPercent(45);
+    setWindowToast('Ukuran jendela dikembalikan ke standar (Split 45:55)!');
+    setTimeout(() => setWindowToast(null), 2500);
+    setIsWindowMenuOpen(false);
+  };
+
+  // Toggle browser fullscreen
+  const handleToggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+    setIsWindowMenuOpen(false);
+  };
 
   const wsRef = useRef<WebSocket | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
@@ -1854,18 +1964,191 @@ export default function App() {
         <>
           {/* Top Header */}
           <header className="h-14 border-b border-slate-800/80 bg-[#0f172a]/90 backdrop-blur-md px-4 flex items-center justify-between shrink-0 z-20">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-amber-500/10">
-                <svg className="w-5 h-5 text-slate-950 font-black fill-current" viewBox="0 0 24 24">
-                  <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
-                </svg>
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-extrabold text-base tracking-tight text-white">ArtaStudio</span>
+            {/* ArtaStudio Brand Logo & Window Manager Dropdown */}
+            <div className="relative" ref={windowMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsWindowMenuOpen((prev) => !prev)}
+                className="flex items-center gap-3 p-1.5 -ml-1.5 rounded-xl hover:bg-slate-800/80 border border-transparent hover:border-slate-700/60 transition-all cursor-pointer group text-left"
+                title="Klik untuk Pengaturan Jendela, Ukuran Layar & Simpan Tata Letak"
+              >
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-amber-500/10 group-hover:scale-105 transition-transform shrink-0">
+                  <svg className="w-5 h-5 text-slate-950 font-black fill-current" viewBox="0 0 24 24">
+                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+                  </svg>
                 </div>
-                <p className="text-[11px] text-slate-400 hidden sm:block">AI Web Development Suite</p>
-              </div>
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-extrabold text-base tracking-tight text-white group-hover:text-amber-300 transition-colors">
+                      ArtaStudio
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-slate-400 group-hover:text-amber-400 transition-transform duration-200 ${
+                        isWindowMenuOpen ? 'rotate-180 text-amber-400' : ''
+                      }`}
+                    />
+                  </div>
+                  <p className="text-[10px] text-slate-400 hidden sm:flex items-center gap-1 font-mono">
+                    <span className="text-amber-400/90 font-semibold">
+                      {isFullscreen ? 'Layar Penuh' : `Split ${Math.round(chatWidthPercent)}%`}
+                    </span>
+                    <span className="text-slate-600">•</span>
+                    <span className="text-slate-400 group-hover:text-slate-200">Menu Jendela</span>
+                  </p>
+                </div>
+              </button>
+
+              {/* Window Manager Dropdown Popover */}
+              {isWindowMenuOpen && (
+                <div className="absolute top-full left-0 mt-2 w-80 bg-[#0f172a] border border-slate-700/80 rounded-xl shadow-2xl z-50 p-3 flex flex-col gap-2.5 backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-150">
+                  <div className="flex items-center justify-between border-b border-slate-800 pb-2 px-1">
+                    <div className="flex items-center gap-2">
+                      <Layout className="w-4 h-4 text-amber-400" />
+                      <span className="text-xs font-bold text-slate-200">Pengaturan Jendela & Layar</span>
+                    </div>
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
+                      {isFullscreen ? 'Layar Penuh' : 'Standar'}
+                    </span>
+                  </div>
+
+                  {/* Reset to Normal Split / Keluar Fullscreen (Hero Action) */}
+                  <div className="grid grid-cols-1 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleResetLayout}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold transition-all group cursor-pointer"
+                      title="Kembalikan ukuran terminal & preview ke normal seimbang (split 45:55) dan keluar dari full screen"
+                    >
+                      <div className="flex items-center gap-2">
+                        <RotateCcw className="w-4 h-4 text-amber-400 group-hover:-rotate-45 transition-transform" />
+                        <span>Kembalikan Ukuran Normal</span>
+                      </div>
+                      <span className="text-[10px] font-mono opacity-80">Default Split</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleFullscreen}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2">
+                        {isFullscreen ? (
+                          <Minimize2 className="w-4 h-4 text-rose-400" />
+                        ) : (
+                          <Maximize2 className="w-4 h-4 text-indigo-400" />
+                        )}
+                        <span>{isFullscreen ? 'Keluar Layar Penuh (Exit Fullscreen)' : 'Mode Layar Penuh (Fullscreen)'}</span>
+                      </div>
+                      <span className="text-[10px] font-mono text-slate-400">{isFullscreen ? 'Esc' : 'F11'}</span>
+                    </button>
+                  </div>
+
+                  {/* Quick Layout Presets */}
+                  <div className="border-t border-slate-800/80 pt-2 flex flex-col gap-1.5">
+                    <span className="text-[11px] font-semibold text-slate-400 px-1">Tata Letak Cepat:</span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsChatOpen(false);
+                          setIsWindowMenuOpen(false);
+                        }}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 hover:text-white transition-colors cursor-pointer"
+                        title="Minimize panel terminal & tampilkan live preview 100%"
+                      >
+                        <Monitor className="w-3.5 h-3.5 text-blue-400" />
+                        <span>Fokus Preview</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsChatOpen(true);
+                          setChatWidthPercent(80);
+                          setIsWindowMenuOpen(false);
+                        }}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 hover:text-white transition-colors cursor-pointer"
+                        title="Perbesar panel terminal AI ke 80% layar"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Fokus Terminal</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setIsSidebarOpen((prev) => !prev)}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 hover:text-white transition-colors cursor-pointer"
+                      >
+                        <span>Sidebar</span>
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${isSidebarOpen ? 'text-emerald-400 bg-emerald-950/60' : 'text-slate-500 bg-slate-800'}`}>
+                          {isSidebarOpen ? 'Buka' : 'Tutup'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsChatOpen((prev) => !prev)}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 hover:text-white transition-colors cursor-pointer"
+                      >
+                        <span>Terminal</span>
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${isChatOpen ? 'text-emerald-400 bg-emerald-950/60' : 'text-slate-500 bg-slate-800'}`}>
+                          {isChatOpen ? 'Buka' : 'Tutup'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Save & Restore Window Layout */}
+                  <div className="border-t border-slate-800/80 pt-2 flex flex-col gap-1.5">
+                    <span className="text-[11px] font-semibold text-slate-400 px-1">Simpan Ukuran Jendela:</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleSaveWindowLayout}
+                        className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-700/60 text-emerald-300 text-xs font-semibold transition-all cursor-pointer shadow-sm active:scale-95"
+                        title="Simpan ukuran split dan posisi panel saat ini ke browser"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>Simpan Jendela</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleRestoreSavedLayout}
+                        className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-amber-400 text-xs font-medium transition-all cursor-pointer"
+                        title="Pulihkan ukuran jendela yang tersimpan sebelumnya"
+                      >
+                        Pulihkan
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Exit / Close Dropdown */}
+                  <div className="border-t border-slate-800/80 pt-1.5 flex items-center justify-between px-1">
+                    <button
+                      type="button"
+                      onClick={() => setIsWindowMenuOpen(false)}
+                      className="text-[11px] text-slate-400 hover:text-slate-200 transition-colors cursor-pointer flex items-center gap-1"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Tutup Menu</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleResetLayout();
+                        setIsWindowMenuOpen(false);
+                      }}
+                      className="text-[11px] text-rose-400 hover:text-rose-300 transition-colors cursor-pointer flex items-center gap-1 font-medium"
+                    >
+                      <LogOut className="w-3 h-3" />
+                      <span>Reset & Exit</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Project Selector & Status */}
@@ -2256,9 +2539,27 @@ export default function App() {
                   </div>
                   <div className="flex items-center gap-2">
                     <button
+                      type="button"
+                      onClick={() => setChatWidthPercent((prev) => (prev >= 75 ? 45 : 80))}
+                      title={chatWidthPercent >= 75 ? "Perkecil Ukuran Terminal ke 45%" : "Perbesar Ukuran Terminal ke 80%"}
+                      className="px-2 py-0.5 rounded text-[11px] border border-slate-800 bg-slate-900 hover:border-slate-700 text-slate-400 hover:text-amber-400 flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      {chatWidthPercent >= 75 ? (
+                        <>
+                          <Minimize2 className="w-3 h-3 text-amber-400" />
+                          <span>Perkecil (45%)</span>
+                        </>
+                      ) : (
+                        <>
+                          <Maximize2 className="w-3 h-3" />
+                          <span>Perbesar (80%)</span>
+                        </>
+                      )}
+                    </button>
+                    <button
                       onClick={() => setIsChatOpen(false)}
                       title="Minimize / Sembunyikan Panel Terminal (Preview Layar Penuh)"
-                      className="px-2 py-0.5 rounded text-[11px] border border-slate-800 bg-slate-900 hover:border-slate-700 text-slate-400 hover:text-slate-200 flex items-center gap-1"
+                      className="px-2 py-0.5 rounded text-[11px] border border-slate-800 bg-slate-900 hover:border-slate-700 text-slate-400 hover:text-slate-200 flex items-center gap-1 cursor-pointer"
                     >
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path
@@ -2268,7 +2569,7 @@ export default function App() {
                           d="M19 9l-7 7-7-7"
                         />
                       </svg>
-                      <span>Sembunyikan Terminal</span>
+                      <span>Sembunyikan</span>
                     </button>
                   </div>
                 </div>
@@ -2728,6 +3029,16 @@ export default function App() {
         }
         onUpdateApplied={() => setDismissedUpdateHash(null)}
       />
+
+      {/* Floating Window Toast Notification */}
+      {windowToast && (
+        <div className="fixed top-16 left-6 z-50 flex items-center gap-2 bg-[#0f172a]/95 border border-amber-500/50 text-slate-100 shadow-2xl rounded-xl px-3.5 py-2.5 backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-200">
+          <div className="w-5 h-5 rounded-md bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+            <Check className="w-3.5 h-3.5" />
+          </div>
+          <span className="text-xs font-semibold text-slate-200">{windowToast}</span>
+        </div>
+      )}
     </div>
   );
 }

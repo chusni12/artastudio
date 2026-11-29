@@ -23,3 +23,22 @@ body {
 .animate-shimmer {
   animation: shimmer 1.8s infinite;
 }
+
+/* Custom Scrollbars for xterm & studio terminal */
+.xterm .xterm-viewport::-webkit-scrollbar {
+  width: 8px !important;
+}
+.xterm .xterm-viewport::-webkit-scrollbar-track {
+  background: rgba(11, 16, 27, 0.9) !important;
+}
+.xterm .xterm-viewport::-webkit-scrollbar-thumb {
+  background: #334155 !important;
+  border-radius: 4px !important;
+}
+.xterm .xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background: #f59e0b !important;
+}
+.xterm .xterm-viewport {
+  scrollbar-width: thin !important;
+  scrollbar-color: #334155 #0b101b !important;
+}
