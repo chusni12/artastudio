@@ -134,17 +134,6 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
             if (inst) {
               inst.term.write(payload.data);
             }
-            // Tanggapi CPR query jika terminal client membutuhkannya
-            if (payload.data.includes('\x1b[6n') && socket.readyState === WebSocket.OPEN) {
-              socket.send(
-                JSON.stringify({
-                  channel: 'terminal',
-                  action: 'input',
-                  sessionId: targetSessId,
-                  data: '\x1b[1;1R',
-                })
-              );
-            }
           } else if (payload.event === 'exit') {
             if (inst) {
               inst.term.write(`\r\n\x1b[90m[Proses shell keluar dengan kode: ${payload.code}]\x1b[0m\r\n`);
@@ -152,11 +141,7 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
           }
         }
       } catch {
-        // Fallback write to active term
-        const activeInst = terminalInstances.current.get(currentSessionIdRef.current);
-        if (activeInst) {
-          activeInst.term.write(event.data);
-        }
+        // Abaikan pesan non-JSON agar tidak merusak tampilan terminal
       }
     };
 
@@ -171,7 +156,7 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
               channel: 'terminal',
               action: 'input',
               sessionId: currentSessionIdRef.current,
-              data: `${textToSend}\r\n`,
+              data: `${textToSend}\r`,
             })
           );
           const activeInst = terminalInstances.current.get(currentSessionIdRef.current);

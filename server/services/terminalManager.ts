@@ -229,13 +229,6 @@ Anda adalah AI Developer Agent yang bekerja di dalam ekosistem **ArtaStudio Suit
 
     // Kirim data langsung dari PTY ke WebSocket browser & simpan riwayat buffer
     ptyProcess.onData((data: string) => {
-      // Auto-reply DSR (Device Status Report / Cursor Position Query) jika diminta oleh TUI seperti opencode
-      if (data.includes('\x1b[6n')) {
-        try {
-          ptyProcess.write('\x1b[1;1R');
-        } catch {}
-      }
-
       // Simpan ke ring buffer history (maks 300 chunk ~ 150KB)
       session.bufferHistory.push(data);
       if (session.bufferHistory.length > 300) {
