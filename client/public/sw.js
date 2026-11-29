@@ -1,4 +1,4 @@
-const CACHE_NAME = 'artastudio-v1';
+const CACHE_NAME = 'artastudio-v2';
 
 const STATIC_EXTENSIONS = [
   '.js',
