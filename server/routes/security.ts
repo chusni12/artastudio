@@ -629,7 +629,7 @@ function isSensitivePrivateTable(tableName: string): boolean {
 // ==============================================================================
 // 1. Pilar: Keamanan Basis Data & RLS (Database & RLS Security)
 // ==============================================================================
-async function auditDatabaseRLS(targetDir: string): Promise<SecurityPillarResult> {
+export async function auditDatabaseRLS(targetDir: string): Promise<SecurityPillarResult> {
   const startTime = Date.now();
   const findings: SecurityFinding[] = [];
   let score = 100;
@@ -719,9 +719,45 @@ async function auditDatabaseRLS(targetDir: string): Promise<SecurityPillarResult
     line: number;
   }
 
+  interface DroppedColumnState {
+    table: string;
+    column: string;
+    file: string;
+    line: number;
+    migrationIndex: number;
+  }
+
+  interface ColumnRegressionFinding {
+    id: string;
+    file: string;
+    line: number;
+    table: string;
+    column: string;
+    snippet: string;
+  }
+
+  interface TriggerSafetyFinding {
+    name: string;
+    table: string;
+    file: string;
+    line: number;
+  }
+
   const tables = new Map<string, TableRlsState>();
   const activePolicies = new Map<string, PolicyState>();
   const secDefinerFunctions = new Map<string, SecurityDefinerFnState>();
+  const droppedColumns = new Map<string, DroppedColumnState>();
+  const columnRegressionFindings: ColumnRegressionFinding[] = [];
+  const triggerSafetyFindings: TriggerSafetyFinding[] = [];
+
+  // Seed known sensitive dropped columns from public tables (e.g. email dropped from profiles)
+  droppedColumns.set('public.profiles::email', {
+    table: 'public.profiles',
+    column: 'email',
+    file: '20260114000000_secure_profiles_columns.sql',
+    line: 57,
+    migrationIndex: 0,
+  });
 
   for (const filePath of sqlFiles) {
     try {
@@ -981,6 +1017,62 @@ async function auditDatabaseRLS(targetDir: string): Promise<SecurityPillarResult
           if (existingFn) {
             existingFn.hasSearchPath = true;
           }
+          continue;
+        }
+
+        // 10. ALTER TABLE ... DROP COLUMN Tracker
+        const dropColRegex = /ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?((?:"?[a-zA-Z0-9_]+"?\.)?"?[a-zA-Z0-9_]+"?)[\s\S]*?\bDROP\s+COLUMN\s+(?:IF\s+EXISTS\s+)?("?[a-zA-Z0-9_]+"?)/gi;
+        let dropColMatch;
+        while ((dropColMatch = dropColRegex.exec(sql)) !== null) {
+          const norm = normalizeSqlTableName(dropColMatch[1]);
+          const colName = dropColMatch[2].replace(/"/g, '').toLowerCase();
+          droppedColumns.set(`${norm.full}::${colName}`, {
+            table: norm.full,
+            column: colName,
+            file: relFile,
+            line: stmt.startLine,
+            migrationIndex: 0,
+          });
+        }
+
+        // 11. PostgreSQL Error 42703 (undefined_column) Scanner
+        // Detect references to dropped columns across functions, triggers, views, and queries
+        for (const [colKey] of droppedColumns.entries()) {
+          const [tblFull, colName] = colKey.split('::');
+          const shortTbl = tblFull.replace('public.', '');
+
+          // Check all query forms: SELECT, INSERT, UPDATE, JOIN, FROM
+          const touchesTable = new RegExp(`(?:FROM|JOIN|INTO|UPDATE)\\s+(?:public\\.)?${shortTbl}\\b(?:\\s+(?:AS\\s+)?([a-zA-Z0-9_]+))?`, 'i').exec(sql);
+          if (touchesTable && !/DROP\s+COLUMN/i.test(sql)) {
+            const alias = touchesTable[1] || shortTbl;
+            const colRefRegex = new RegExp(`(?:\\b${alias}\\.${colName}\\b|\\b${shortTbl}\\.${colName}\\b|\\b${colName}\\b)`, 'i');
+            if (colRefRegex.test(sql)) {
+              columnRegressionFindings.push({
+                id: `db-column-regression-${colName}-${path.basename(relFile)}-${stmt.startLine}`,
+                file: relFile,
+                line: stmt.startLine,
+                table: tblFull,
+                column: colName,
+                snippet: sql.slice(0, 160).replace(/\s+/g, ' '),
+              });
+            }
+          }
+        }
+
+        // 12. Trigger Safety & Rollback Audit for Mission-Critical Tables
+        if (/^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+((?:"?[a-zA-Z0-9_]+"?\.)?"?[a-zA-Z0-9_]+"?)\s*\(\s*\)\s*RETURNS\s+TRIGGER/i.test(sql)) {
+          const fnNameMatch = sql.match(/^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+((?:"?[a-zA-Z0-9_]+"?\.)?"?[a-zA-Z0-9_]+"?)/i);
+          const fnName = fnNameMatch ? fnNameMatch[1] : 'trigger_fn';
+          const doesSecondaryOps = /INSERT\s+INTO\s+(?:public\.)?notifications|net\.http_post|http_post|send-push|send-notification/i.test(sql);
+          const hasExceptionHandler = /EXCEPTION\s+WHEN\s+OTHERS\s+THEN/i.test(sql);
+          if (doesSecondaryOps && !hasExceptionHandler) {
+            triggerSafetyFindings.push({
+              name: fnName,
+              table: 'transactional table',
+              file: relFile,
+              line: stmt.startLine,
+            });
+          }
         }
       }
     } catch {
@@ -1106,7 +1198,75 @@ async function auditDatabaseRLS(targetDir: string): Promise<SecurityPillarResult
     }
   }
 
-  if (rlsDisabledCount === 0 && rlsMissingCount === 0 && dangerousPolicyCount === 0) {
+  // Evaluasi temuan Column Regression (PostgreSQL 42703 undefined_column)
+  for (const cr of columnRegressionFindings) {
+    findings.push({
+      id: cr.id,
+      category: 'database-rls',
+      level: 'critical',
+      title: `PostgreSQL Error 42703: Referensi Kolom Terhapus ('${cr.table}.${cr.column}')`,
+      detail: `Berkas migrasi ${cr.file}:${cr.line} mereferensikan kolom terhapus '${cr.column}' pada tabel '${cr.table}'. Hal ini menyebabkan error 42703 (undefined_column) saat runtime dan menggagalkan mutasi pengguna (seperti pengiriman pesan chat).\nKutipan SQL: ${cr.snippet}`,
+      file: cr.file,
+      line: cr.line,
+      remediation: `Ganti referensi kolom dengan alternatif yang sah (misal: 'COALESCE(p.full_name, p.username, ''Pengguna'')'). Jangan merujuk kolom yang sudah di-DROP pada skema Supabase.`,
+    });
+    status = 'failed';
+    score -= 35;
+  }
+
+  // Evaluasi Trigger Safety (Pencegahan Transaction Abort / Rollback)
+  for (const tf of triggerSafetyFindings) {
+    findings.push({
+      id: `db-trigger-unhandled-rollback-${tf.name.replace(/[^a-z0-9]+/gi, '-')}-${tf.line}`,
+      category: 'database-rls',
+      level: 'warning',
+      title: `Trigger '${tf.name}' Berisiko Menggagalkan Transaksi Utama`,
+      detail: `Fungsi trigger '${tf.name}' pada ${tf.file}:${tf.line} menjalankan operasi sampingan (notifikasi/network push) tanpa blok 'EXCEPTION WHEN OTHERS THEN'. Jika pengiriman notifikasi/HTTP mengalami timeout atau kegagalan skema, transaksi mutasi utama (seperti kirim chat) akan dibatalkan (ROLLBACK) oleh database.`,
+      file: tf.file,
+      line: tf.line,
+      remediation: `Bungkus pengiriman notifikasi dan pemanggilan HTTP dalam blok 'BEGIN ... EXCEPTION WHEN OTHERS THEN RAISE WARNING ...; END;' agar kegagalan sekunder tidak pernah membatalkan INSERT/UPDATE utama.`,
+    });
+    if (status === 'passed') status = 'warning';
+    score -= 10;
+  }
+
+  // 13. Frontend Supabase Client Schema Drift Scanner
+  const srcDir = path.join(targetDir, 'src');
+  if (fs.existsSync(srcDir)) {
+    const srcFiles = walkFiles(srcDir, new Set(['.ts', '.tsx', '.js', '.jsx']), new Set(['node_modules', '.git', 'dist', 'build']));
+    for (const sf of srcFiles) {
+      try {
+        const srcContent = fs.readFileSync(sf, 'utf-8');
+        const relSrc = path.relative(targetDir, sf);
+        // Match .from('profiles' [as any]) chained with .select('...'), .insert({...}), or .update({...})
+        const profileQueryRegex = /\.from\(\s*['"]profiles['"](?:\s+as\s+[a-zA-Z0-9_]+)?\s*\)(?:[\s\S]{0,350}?)\.(select|insert|update|upsert)\(\s*(?:['"`]([^'"`]+)['"`]|\{([\s\S]*?)\})/g;
+        let psm;
+        while ((psm = profileQueryRegex.exec(srcContent)) !== null) {
+          const method = psm[1];
+          const payload = (psm[2] || psm[3] || '').toLowerCase();
+          if (/\bemail\b/.test(payload)) {
+            const line = getLineNumber(srcContent, psm.index);
+            findings.push({
+              id: `client-dropped-column-profiles-email-${path.basename(relSrc)}-${line}`,
+              category: 'database-rls',
+              level: 'critical',
+              title: `Query Frontend Memanggil Kolom Terhapus ('profiles.email')`,
+              detail: `Berkas frontend ${relSrc}:${line} mengeksekusi .from('profiles').${method}(...). Kolom 'email' telah dihapus dari tabel public.profiles untuk privasi data, sehingga query ini memicu PostgreSQL Error 42703 (undefined_column) saat runtime.`,
+              file: relSrc,
+              line,
+              remediation: `Hapus kolom 'email' dari mutasi/kueri. Jika membutuhkan email pengguna yang sedang login, gunakan 'user.email' dari objek sesi Supabase Auth.`,
+            });
+            status = 'failed';
+            score -= 30;
+          }
+        }
+      } catch {
+        // Abaikan error pembacaan berkas tunggal
+      }
+    }
+  }
+
+  if (rlsDisabledCount === 0 && rlsMissingCount === 0 && dangerousPolicyCount === 0 && columnRegressionFindings.length === 0) {
     findings.push({
       id: 'db-rls-coverage',
       category: 'database-rls',

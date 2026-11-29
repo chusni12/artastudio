@@ -266,13 +266,14 @@ router.get('/database/tables', async (req: Request, res: Response) => {
       }
     }
 
-    // Fallback ke sample D1 Schema jika SQLite lokal tidak ditemukan atau gagal
+    // Jika file SQLite lokal tidak ditemukan, kembalikan status kosong (tanpa data palsu)
     return res.json({
       success: true,
-      engine: 'Cloudflare D1',
-      source: 'sample_d1',
-      message: 'Local SQLite database tidak ditemukan di projectPath. Menampilkan representasi skema Cloudflare D1.',
-      tables: SAMPLE_D1_TABLES,
+      connected: false,
+      engine: 'None',
+      source: 'none',
+      message: 'Belum ada basis data SQLite (*.db, *.sqlite) atau Cloudflare D1 yang ditemukan di proyek ini.',
+      tables: [],
     });
   } catch (error: any) {
     return res.status(500).json({
@@ -673,61 +674,159 @@ router.get('/cron/jobs', async (req: Request, res: Response) => {
         lastRun: new Date(Date.now() - 3600000 * (idx + 1)).toISOString(),
         nextRun: new Date(Date.now() + 3600000 * (idx + 2)).toISOString(),
       }));
-    } else {
-      // Default / standard Cloudflare Workers scheduled crons
-      jobs = [
-        {
-          id: 'cron-d1-snapshot-backup',
-          name: 'D1 Snapshot & R2 Archival',
-          cron: '0 2 * * *',
-          schedule: 'Dijalankan setiap hari pukul 02:00 UTC',
-          handler: 'scheduled(event, env, ctx)',
-          status: 'active',
-          source: foundConfigFile || 'wrangler.toml (Template)',
-          isSample: true,
-          description: 'Backup otomatis tabel D1 SQLite ke Cloudflare R2 bucket terkompresi.',
-          lastRun: new Date(Date.now() - 3600000 * 18).toISOString(),
-          nextRun: new Date(Date.now() + 3600000 * 6).toISOString(),
-        },
-        {
-          id: 'cron-cache-invalidation',
-          name: 'Edge Cache Prune & Session Cleanup',
-          cron: '*/30 * * * *',
-          schedule: 'Dijalankan setiap 30 menit',
-          handler: 'scheduled(event, env, ctx)',
-          status: 'active',
-          source: foundConfigFile || 'wrangler.toml (Template)',
-          isSample: true,
-          description: 'Membersihkan temporary cache token dan metadata sesi studio kadaluarsa.',
-          lastRun: new Date(Date.now() - 60000 * 12).toISOString(),
-          nextRun: new Date(Date.now() + 60000 * 18).toISOString(),
-        },
-        {
-          id: 'cron-telemetry-rollups',
-          name: 'Analytics Hourly Aggregation',
-          cron: '0 * * * *',
-          schedule: 'Dijalankan setiap jam pada menit 00',
-          handler: 'scheduled(event, env, ctx)',
-          status: 'active',
-          source: foundConfigFile || 'wrangler.toml (Template)',
-          isSample: true,
-          description: 'Agregasi metrik latensi edge worker, request volume, dan utilisasi storage.',
-          lastRun: new Date(Date.now() - 60000 * 35).toISOString(),
-          nextRun: new Date(Date.now() + 60000 * 25).toISOString(),
-        },
-      ];
     }
 
     return res.json({
       success: true,
+      configured: jobs.length > 0,
       configFile: foundConfigFile,
       count: jobs.length,
       jobs,
+      message: jobs.length === 0 ? 'Belum ada Cron Jobs yang terdaftar di konfigurasi wrangler proyek ini.' : undefined,
     });
   } catch (error: any) {
     return res.status(500).json({
       success: false,
       error: error.message || 'Gagal membaca konfigurasi cron jobs.',
+    });
+  }
+});
+
+/**
+ * 5. GET /api/cloud/usage/summary
+ * Returns real workspace usage stats or unlinked status if no cloud provider is connected.
+ */
+router.get('/usage/summary', async (req: Request, res: Response) => {
+  try {
+    const projectPath = resolveProjectPath(req.query.projectPath || req.query.path);
+
+    // Cek apakah ada konfigurasi Cloudflare / Supabase di .env atau wrangler
+    let isCloudflareConfigured = false;
+    let isSupabaseConfigured = false;
+
+    // 1. Cek wrangler
+    const wranglerFiles = ['wrangler.toml', 'wrangler.jsonc', 'wrangler.json'];
+    for (const f of wranglerFiles) {
+      if (fs.existsSync(path.join(projectPath, f))) {
+        isCloudflareConfigured = true;
+        break;
+      }
+    }
+
+    // 2. Cek .env
+    const envPath = path.join(projectPath, '.env');
+    if (fs.existsSync(envPath)) {
+      try {
+        const envContent = fs.readFileSync(envPath, 'utf8');
+        if (/CLOUDFLARE_|CF_ACCOUNT_ID/i.test(envContent)) {
+          isCloudflareConfigured = true;
+        }
+        if (/SUPABASE_URL|SUPABASE_KEY|VITE_SUPABASE/i.test(envContent)) {
+          isSupabaseConfigured = true;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    // Hitung storage lokal riil
+    const assetDirs = ['public', 'assets', 'src/assets', 'static', 'uploads'];
+    let localUsedBytes = 0;
+    let localFileCount = 0;
+
+    for (const relDir of assetDirs) {
+      const fullDir = path.join(projectPath, relDir);
+      if (fs.existsSync(fullDir)) {
+        try {
+          const files = fs.readdirSync(fullDir, { recursive: true, withFileTypes: true });
+          for (const file of files) {
+            if (file.isFile()) {
+              try {
+                const stat = fs.statSync(path.join((file as any).path || fullDir, file.name));
+                localUsedBytes += stat.size;
+                localFileCount += 1;
+              } catch {
+                // ignore
+              }
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    // Cek database lokal riil
+    const sqliteFiles = findSqliteFiles(projectPath, 2);
+    const hasLocalDb = sqliteFiles.length > 0;
+
+    // Generate last 7 days starting from 6 days ago up to today
+    const dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
+    const now = new Date();
+    const last7Days = [];
+
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now.getTime() - i * 86400000);
+      const isToday = i === 0;
+      last7Days.push({
+        day: dayNames[d.getDay()],
+        date: `${d.getDate()} ${monthNames[d.getMonth()]}${isToday ? ' (Hari Ini)' : ''}`,
+        requests: 0,
+        storageGb: +(localUsedBytes / (1024 * 1024 * 1024)).toFixed(3),
+        cpuSeconds: 0,
+      });
+    }
+
+    const isLinked = isCloudflareConfigured || isSupabaseConfigured;
+
+    return res.json({
+      success: true,
+      isLinked,
+      provider: isCloudflareConfigured ? 'cloudflare' : isSupabaseConfigured ? 'supabase' : 'none',
+      message: isLinked
+        ? 'Layanan cloud terhubung via konfigurasi proyek.'
+        : 'Belum ada akun Cloudflare atau Supabase yang ditautkan di proyek ini.',
+      metrics: {
+        d1: {
+          isLinked: isCloudflareConfigured || hasLocalDb,
+          engine: hasLocalDb ? 'SQLite Local' : isCloudflareConfigured ? 'Cloudflare D1' : 'None',
+          usedOps: 0,
+          maxOps: 5000000,
+          percentage: 0,
+          statusText: isCloudflareConfigured ? '0 ops tercatat' : 'Belum ditautkan',
+        },
+        r2: {
+          isLinked: isCloudflareConfigured,
+          usedBytes: localUsedBytes,
+          usedFormatted: formatBytes(localUsedBytes),
+          maxBytes: R2_FREE_TIER_BYTES,
+          maxFormatted: '10.00 GB',
+          fileCount: localFileCount,
+          percentage: +((localUsedBytes / R2_FREE_TIER_BYTES) * 100).toFixed(2),
+          statusText: isCloudflareConfigured ? `${localFileCount} berkas aset terdeteksi` : 'Belum ditautkan',
+        },
+        workers: {
+          isLinked: isCloudflareConfigured,
+          usedRequests: 0,
+          maxRequests: 100000,
+          percentage: 0,
+          statusText: isCloudflareConfigured ? '0 req / hari ini' : 'Belum ditautkan',
+        },
+        ai: {
+          isLinked: isCloudflareConfigured,
+          usedTokens: 0,
+          maxTokens: 1000000,
+          percentage: 0,
+          statusText: isCloudflareConfigured ? '0 tokens' : 'Belum ditautkan',
+        },
+      },
+      dailyChart: last7Days,
+    });
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      error: error.message || 'Gagal memuat metrik usage proyek.',
     });
   }
 });
