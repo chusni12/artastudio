@@ -158,7 +158,7 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
       }
     };
 
-    // Listener custom event untuk menerima prompt dari modal (Perbaiki Otomatis / Fix Semua)
+    // Listener custom event untuk menerima prompt dari modal (Perbaiki Otomatis / Fix Semua / Start Server)
     const handleCustomTerminalInput = (e: Event) => {
       const customEvent = e as CustomEvent<{ text: string }>;
       if (customEvent.detail && customEvent.detail.text) {
@@ -169,7 +169,7 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
               channel: 'terminal',
               action: 'input',
               sessionId: currentSessionIdRef.current,
-              data: `${textToSend}\r`,
+              data: `${textToSend}\r\n`,
             })
           );
           const activeInst = terminalInstances.current.get(currentSessionIdRef.current);

@@ -1,7 +1,26 @@
 import { Router } from 'express';
 import { processManager } from '../services/processManager';
+import { getPreviewContext } from '../services/previewContextService';
 
 export const processRouter = Router();
+
+/**
+ * GET /api/process/preview-context?projectPath=...
+ * Konteks preview dinamis: port privat, URL, status, dan perintah start server
+ * yang dibaca dari package.json + config proyek (tanpa hardcode).
+ */
+processRouter.get('/preview-context', async (req, res) => {
+  const projectPath = (req.query.projectPath || req.query.path) as string;
+  if (!projectPath) {
+    return res.status(400).json({ success: false, error: 'projectPath wajib diisi' });
+  }
+  try {
+    const context = await getPreviewContext(projectPath, { fresh: true });
+    res.json({ success: true, context });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Gagal membaca konteks preview' });
+  }
+});
 
 processRouter.post('/start', async (req, res) => {
   const projectPath = req.body.projectPath || req.body.path;

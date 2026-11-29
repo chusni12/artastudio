@@ -1,4 +1,12 @@
 import { UniversalAgentTerminal } from './components/UniversalAgentTerminal';
+import { PreviewOfflineOverlay } from './components/preview/PreviewOfflineOverlay';
+import {
+  fetchPreviewContext,
+  probePreviewServer,
+  buildStartServerPrompt,
+  type PreviewContext,
+  type PreviewServerState,
+} from './services/previewContextService';
 import { localDB } from './services/localDbService';
 import { AddProjectModal } from './components/AddProjectModal';
 import { StudioProjectHubModal, HubTabId } from './components/StudioProjectHubModal';
@@ -123,6 +131,9 @@ export default function App() {
   // State: Preview Viewport
   const [viewportMode, setViewportMode] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [previewUrl, setPreviewUrl] = useState<string>('http://localhost:5173');
+  // Konteks preview dinamis (port privat, perintah start, status server proyek)
+  const [previewContext, setPreviewContext] = useState<PreviewContext | null>(null);
+  const [previewServerState, setPreviewServerState] = useState<PreviewServerState>('checking');
   const [showLogs, setShowLogs] = useState<boolean>(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [isDeploying, setIsDeploying] = useState<boolean>(false);
@@ -589,22 +600,80 @@ export default function App() {
     }
   };
 
+  /** Muat konteks preview (port privat, URL, perintah start) dari package.json & config proyek. */
+  const loadPreviewContext = async (targetPath: string): Promise<PreviewContext | null> => {
+    if (!targetPath) return null;
+    const ctx = await fetchPreviewContext(targetPath);
+    if (ctx) {
+      setPreviewContext(ctx);
+      if (ctx.url) setPreviewUrl(ctx.url);
+    }
+    return ctx;
+  };
+
   const updatePreviewUrl = (repo: RepoProject, targetPath: string) => {
     if (devStatus && devStatus.projectPath === targetPath && devStatus.url && devStatus.status === 'running') {
       setPreviewUrl(devStatus.url);
+    }
+    // Port & perintah start tidak lagi di-hardcode: dibaca dinamis per proyek.
+    setPreviewContext(null);
+    setPreviewServerState('checking');
+    loadPreviewContext(targetPath).catch(() => {});
+  };
+
+  // Probe berulang ke URL preview milik proyek aktif (baru setelah konteks
+  // proyek termuat, agar tidak ada kedipan false "offline" dari URL bawaan).
+  const probeTarget = previewContext?.url || null;
+  useEffect(() => {
+    if (!probeTarget) {
+      setPreviewServerState('checking');
       return;
     }
+    let cancelled = false;
+    let timer: number | undefined;
 
-    const id = (repo.name || repo.id || '').toLowerCase();
-    if (id.includes('artaloka') || targetPath.includes('bowhead')) {
-      setPreviewUrl('http://localhost:5199');
-    } else if (id.includes('tahqiq')) {
-      setPreviewUrl('http://localhost:3000');
-    } else if (id.includes('studio')) {
-      setPreviewUrl('http://localhost:5173');
-    } else {
-      setPreviewUrl('http://localhost:5173');
-    }
+    const run = async () => {
+      const ok = await probePreviewServer(probeTarget);
+      if (cancelled) return;
+      setPreviewServerState(ok ? 'online' : 'offline');
+      timer = window.setTimeout(run, ok ? 5000 : 3000);
+    };
+
+    setPreviewServerState('checking');
+    run();
+
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [probeTarget]);
+
+  /**
+   * Tombol "Nyalakan server di sini": melempar prompt otomatis ke terminal AI
+   * berisi lokasi proyek, port privat, URL preview, dan perintah start server.
+   */
+  const handleStartServerFromPreview = () => {
+    const ctx = previewContext;
+    if (!ctx) return;
+    const promptText = buildStartServerPrompt(ctx);
+
+    // Pastikan panel terminal ter-mount sebelum event input dikirim
+    if (isMobileScreen) setMobileView('chat');
+    else setIsChatOpen(true);
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent('artastudio:terminal:input', { detail: { text: promptText } })
+      );
+    }, 500);
+
+    setPreviewServerState('checking');
+  };
+
+  /** Probe ulang + muat ulang konteks preview proyek aktif. */
+  const handleRetryPreview = () => {
+    setPreviewServerState('checking');
+    const targetPath = selectedBranchPath || selectedRepo?.defaultPath || '';
+    loadPreviewContext(targetPath).catch(() => {});
   };
 
   const fetchCommits = async (projectPath: string) => {
@@ -899,6 +968,7 @@ export default function App() {
           sessionId,
           text,
           projectPath: selectedBranchPath || selectedRepo?.defaultPath || "",
+          previewUrl: previewContext?.url || previewUrl,
           engineMode: (() => {
             try {
               const cfg = localStorage.getItem('artastudio_ai_config');
@@ -1148,6 +1218,15 @@ export default function App() {
                   title="ArtaStudio Mobile Preview"
                   className="w-full h-full border-0 block"
                   sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
+                />
+                {/* Pengganti halaman error browser saat server preview mati */}
+                <PreviewOfflineOverlay
+                  compact
+                  state={previewServerState}
+                  context={previewContext}
+                  previewUrl={previewUrl}
+                  onStartServer={handleStartServerFromPreview}
+                  onRetry={handleRetryPreview}
                 />
               </div>
 
@@ -2053,7 +2132,7 @@ export default function App() {
               {/* Iframe Viewport Container */}
               <div className="flex-1 overflow-auto flex items-center justify-center p-4 bg-[#070b12]">
                 <div
-                  className={`h-full transition-all duration-300 rounded-lg overflow-hidden border border-slate-800 shadow-2xl ${
+                  className={`h-full relative transition-all duration-300 rounded-lg overflow-hidden border border-slate-800 shadow-2xl ${
                     viewportMode === 'desktop'
                       ? 'w-full'
                       : viewportMode === 'tablet'
@@ -2067,6 +2146,14 @@ export default function App() {
                     title="ArtaStudio Live Preview"
                     className="w-full h-full border-0 bg-white"
                     sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
+                  />
+                  {/* Pengganti halaman error browser saat server preview mati */}
+                  <PreviewOfflineOverlay
+                    state={previewServerState}
+                    context={previewContext}
+                    previewUrl={previewUrl}
+                    onStartServer={handleStartServerFromPreview}
+                    onRetry={handleRetryPreview}
                   />
                 </div>
               </div>

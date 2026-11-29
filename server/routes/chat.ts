@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import type { ChatMessage, ChatSession } from '../../shared/types';
 import { broadcastWebSocketEvent } from '../ws';
 import { realAiService } from '../services/realAiService';
+import { buildAiContextPrefix } from '../services/previewContextService';
 
 const router = Router();
 const activeSessions = new Map<string, ChatSession>();
@@ -47,8 +48,16 @@ function broadcastSSE(sessionId: string, data: any): void {
 /**
  * Endpoint pengiriman pesan & instruksi AI: POST /api/chat/message
  */
-const handleSendMessage = (req: Request, res: Response) => {
-  const { sessionId = 'default', text, prompt, message, projectPath = process.cwd(), engineMode = 'opencode' } = req.body || {};
+const handleSendMessage = async (req: Request, res: Response) => {
+  const {
+    sessionId = 'default',
+    text,
+    prompt,
+    message,
+    projectPath = process.cwd(),
+    engineMode = 'opencode',
+    previewUrl,
+  } = req.body || {};
   const promptText = (text || prompt || message || '').trim();
 
   if (!promptText) {
@@ -56,6 +65,11 @@ const handleSendMessage = (req: Request, res: Response) => {
   }
 
   const session = getOrCreateSession(sessionId, projectPath);
+
+  // Konteks proyek otomatis (path, port privat, URL preview) supaya AI tidak
+  // perlu bertanya lokasi/port setiap sesi baru.
+  const contextPrefix = await buildAiContextPrefix(session.projectPath || projectPath, previewUrl);
+  const enginePrompt = contextPrefix ? `${contextPrefix}\n\n${promptText}` : promptText;
 
   // 1. Simpan dan broadcast pesan pengguna
   const userMsg: ChatMessage = {
@@ -95,7 +109,7 @@ const handleSendMessage = (req: Request, res: Response) => {
   // 3. Jalankan Real AI Chat Engine (OpenCode CLI runner / LLM Streaming Bridge)
   realAiService
     .executePrompt({
-      prompt: promptText,
+      prompt: enginePrompt,
       projectPath: session.projectPath || projectPath,
       sessionId,
       engineMode,
