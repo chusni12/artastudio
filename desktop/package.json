@@ -43,6 +43,13 @@
         ]
       },
       {
+        "from": "../dist",
+        "to": "dist",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
         "from": "../server",
         "to": "server",
         "filter": [
