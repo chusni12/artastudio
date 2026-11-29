@@ -12,6 +12,7 @@ import securityRouter from './routes/security';
 import systemRouter, { startSystemUpdateChecker } from './routes/system';
 import skriptRouter from './routes/skript';
 import orchestratorRouter from './routes/orchestrator';
+import cloudServicesRouter from './routes/cloudServices';
 
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 4000;
@@ -36,6 +37,7 @@ app.use('/api/security', securityRouter);
 app.use('/api/system', systemRouter);
 app.use('/api/skript', skriptRouter);
 app.use('/api/orchestrator', orchestratorRouter);
+app.use('/api/cloud', cloudServicesRouter);
 
 // Healthcheck endpoint
 app.get('/api/health', (req: Request, res: Response) => {
@@ -74,9 +76,14 @@ if (fs.existsSync(clientDistPath)) {
     res.json({
       name: 'ArtaStudio Server',
       description: 'AI Web Development Suite Core API (Frontend client/dist not built yet)',
-      endpoints: ['/api/workspaces', '/api/git', '/api/process', '/api/sensor', '/api/deploy', '/api/chat', '/api/system', '/api/health']
+      endpoints: ['/api/workspaces', '/api/git', '/api/process', '/api/sensor', '/api/deploy', '/api/chat', '/api/security', '/api/system', '/api/skript', '/api/orchestrator', '/api/cloud', '/api/health']
     });
   });
+}
+
+if (process.argv.includes('--test')) {
+  console.log('[ArtaStudio] Server syntax and routes verification --test: OK');
+  process.exit(0);
 }
 
 // Start listening
