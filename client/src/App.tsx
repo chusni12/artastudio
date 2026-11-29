@@ -32,7 +32,9 @@ import {
   MoreVertical,
   Pin,
   Play,
+  Pause,
   Plus,
+  Square,
   RotateCw,
   Search,
   Filter,
@@ -135,6 +137,42 @@ export default function App() {
   const [previewContext, setPreviewContext] = useState<PreviewContext | null>(null);
   const [previewServerState, setPreviewServerState] = useState<PreviewServerState>('checking');
   const [manualPortInput, setManualPortInput] = useState<string>('');
+  const [isPreviewPaused, setIsPreviewPaused] = useState<boolean>(false);
+  const [isStoppingDev, setIsStoppingDev] = useState<boolean>(false);
+
+  /** Cek apakah port preview di-override secara manual oleh user */
+  const hasManualPortOverride = (targetPath?: string) => {
+    const p = targetPath || selectedBranchPath || selectedRepo?.defaultPath || '';
+    if (!p || typeof window === 'undefined') return false;
+    try {
+      return Boolean(localStorage.getItem(`artastudio_preview_port_${p}`));
+    } catch {
+      return false;
+    }
+  };
+
+  /** Hentikan dev server yang sedang berjalan */
+  const handleStopDevServer = async () => {
+    const targetPath = selectedBranchPath || selectedRepo?.defaultPath || '';
+    if (!targetPath) return;
+    setIsStoppingDev(true);
+    try {
+      const res = await fetch('/api/process/stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectPath: targetPath }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setDevStatus(null);
+        setPreviewServerState('offline');
+      }
+    } catch (err) {
+      console.error('Gagal menghentikan dev server:', err);
+    } finally {
+      setIsStoppingDev(false);
+    }
+  };
   const [showLogs, setShowLogs] = useState<boolean>(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [isDeploying, setIsDeploying] = useState<boolean>(false);
@@ -432,10 +470,16 @@ export default function App() {
     } else if (channel === 'process') {
       if (payload.event === 'status_change') {
         const procData = payload.data as any;
-        if (procData && procData.projectPath === (selectedBranchPath || selectedRepo?.defaultPath)) {
+        const currentPath = selectedBranchPath || selectedRepo?.defaultPath;
+        if (procData && procData.projectPath === currentPath) {
           setDevStatus(procData);
-          if (procData.url) {
-            setPreviewUrl(procData.url);
+          if (!hasManualPortOverride(currentPath) && procData.status === 'running') {
+            if (procData.port) {
+              setManualPortInput(String(procData.port));
+            }
+            if (procData.url) {
+              setPreviewUrl(procData.url);
+            }
           }
         }
       }
@@ -640,9 +684,15 @@ export default function App() {
 
     if (ctx) {
       setPreviewContext(ctx);
-      if (ctx.url) {
-        setPreviewUrl(ctx.url);
-        if (ctx.port) setManualPortInput(String(ctx.port));
+      const isRunningCurrent = devStatus && devStatus.projectPath === targetPath && devStatus.status === 'running';
+      const effectivePort = isRunningCurrent && devStatus.port ? devStatus.port : ctx.port;
+      const effectiveUrl = isRunningCurrent && devStatus.url ? devStatus.url : ctx.url;
+
+      if (effectiveUrl) {
+        setPreviewUrl(effectiveUrl);
+      }
+      if (effectivePort) {
+        setManualPortInput(String(effectivePort));
       }
     }
     return ctx;
@@ -652,6 +702,8 @@ export default function App() {
   const applyManualPortOrUrl = (rawInput: string) => {
     const trimmed = rawInput.trim();
     if (!trimmed) return;
+
+    setIsPreviewPaused(false);
 
     let targetUrl = trimmed;
     let targetPort = '';
@@ -724,7 +776,10 @@ export default function App() {
 
   const updatePreviewUrl = (repo: RepoProject, targetPath: string) => {
     if (devStatus && devStatus.projectPath === targetPath && devStatus.url && devStatus.status === 'running') {
-      setPreviewUrl(devStatus.url);
+      if (!hasManualPortOverride(targetPath)) {
+        setPreviewUrl(devStatus.url);
+        if (devStatus.port) setManualPortInput(String(devStatus.port));
+      }
     }
     // Port & perintah start tidak lagi di-hardcode: dibaca dinamis per proyek.
     setPreviewContext(null);
@@ -732,12 +787,33 @@ export default function App() {
     loadPreviewContext(targetPath).catch(() => {});
   };
 
+  // Sinkronisasi otomatis manualPortInput & previewUrl jika devStatus diperbarui (tanpa override manual)
+  useEffect(() => {
+    const currentPath = selectedBranchPath || selectedRepo?.defaultPath || '';
+    if (!currentPath || !devStatus || devStatus.status !== 'running') return;
+    if (devStatus.projectPath && devStatus.projectPath !== currentPath) return;
+
+    if (!hasManualPortOverride(currentPath)) {
+      if (devStatus.port) {
+        setManualPortInput(String(devStatus.port));
+      }
+      if (devStatus.url && previewUrl !== devStatus.url) {
+        setPreviewUrl(devStatus.url);
+      }
+    }
+  }, [devStatus, selectedBranchPath, selectedRepo]);
+
   // Probe berulang ke URL preview milik proyek aktif (baru setelah konteks
   // proyek termuat, agar tidak ada kedipan false "offline" dari URL bawaan).
+  // Nonaktif ketika preview dijeda/dimatikan untuk menghemat beban RAM & CPU.
   const probeTarget = previewContext?.url || null;
   useEffect(() => {
-    if (!probeTarget) {
-      setPreviewServerState('checking');
+    if (!probeTarget || isPreviewPaused) {
+      if (isPreviewPaused) {
+        setPreviewServerState('offline');
+      } else {
+        setPreviewServerState('checking');
+      }
       return;
     }
     let cancelled = false;
@@ -757,7 +833,7 @@ export default function App() {
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, [probeTarget]);
+  }, [probeTarget, isPreviewPaused]);
 
   /**
    * Tombol "Nyalakan server di sini": melempar prompt otomatis ke terminal AI
@@ -952,9 +1028,9 @@ export default function App() {
       const statusData = await statusRes.json();
       if (statusData.status && statusData.status.status === 'running') {
         setDevStatus(statusData.status);
-        if (statusData.status.url) {
-          setPreviewUrl(statusData.status.url);
-          return;
+        if (!hasManualPortOverride(targetPath)) {
+          if (statusData.status.port) setManualPortInput(String(statusData.status.port));
+          if (statusData.status.url) setPreviewUrl(statusData.status.url);
         }
       } else {
         const idLower = (repo.name || repo.id || '').toLowerCase();
@@ -968,7 +1044,10 @@ export default function App() {
           if (startData.status || startData.instance) {
             const inst = startData.status || startData.instance;
             setDevStatus(inst);
-            if (inst.url) setPreviewUrl(inst.url);
+            if (!hasManualPortOverride(targetPath)) {
+              if (inst.port) setManualPortInput(String(inst.port));
+              if (inst.url) setPreviewUrl(inst.url);
+            }
           }
         }).catch(() => {});
       }
@@ -1287,10 +1366,32 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Right: Refresh, External Tab & Studio Hub */}
+                {/* Right: Live Preview Toggle, Refresh, External Tab & Studio Hub */}
                 <div className="flex items-center gap-1">
                   <button
+                    type="button"
+                    onClick={() => setIsPreviewPaused((prev) => !prev)}
+                    className={`p-1.5 rounded-lg border text-xs flex items-center gap-1 transition-all active:scale-95 ${
+                      !isPreviewPaused
+                        ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-300'
+                        : 'bg-rose-950/50 border-rose-700/60 text-rose-300'
+                    }`}
+                    title={!isPreviewPaused ? 'Matikan Preview' : 'Nyalakan Preview'}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        !isPreviewPaused ? 'bg-emerald-400 animate-pulse' : 'bg-rose-500'
+                      }`}
+                    />
+                    {!isPreviewPaused ? (
+                      <Pause className="w-3.5 h-3.5" />
+                    ) : (
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                    )}
+                  </button>
+                  <button
                     onClick={() => {
+                      setIsPreviewPaused(false);
                       const iframe = document.getElementById('preview-iframe-mobile') as HTMLIFrameElement;
                       if (iframe) iframe.src = previewUrl;
                     }}
@@ -1331,6 +1432,7 @@ export default function App() {
                       onClick={() => {
                         setSelectedRoutePath(r.path);
                         setIsMobileRouteOpen(false);
+                        setIsPreviewPaused(false);
                         const base = previewUrl.split('/')[0] + '//' + previewUrl.split('/')[2];
                         const target = `${base}${r.path}`;
                         setPreviewUrl(target);
@@ -1352,22 +1454,58 @@ export default function App() {
 
               {/* Edge-to-Edge Full Screen Preview (100% Layar HP, Tanpa Bezel Ganda Oranye) */}
               <div className="flex-1 w-full h-full relative overflow-hidden bg-white">
-                <iframe
-                  id="preview-iframe-mobile"
-                  src={previewUrl}
-                  title="ArtaStudio Mobile Preview"
-                  className="w-full h-full border-0 block"
-                  sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
-                />
-                {/* Pengganti halaman error browser saat server preview mati */}
-                <PreviewOfflineOverlay
-                  compact
-                  state={previewServerState}
-                  context={previewContext}
-                  previewUrl={previewUrl}
-                  onStartServer={handleStartServerFromPreview}
-                  onRetry={handleRetryPreview}
-                />
+                {isPreviewPaused ? (
+                  <div className="w-full h-full flex flex-col items-center justify-center p-6 bg-[#080d18] text-center select-none">
+                    <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-rose-400 shadow-xl mb-4 relative">
+                      <Pause className="w-7 h-7" />
+                      <span className="absolute -top-1 -right-1 w-3 h-3 bg-rose-500 rounded-full border-2 border-[#080d18]" />
+                    </div>
+                    <h3 className="text-base font-semibold text-white mb-1">Live Preview Dimatikan</h3>
+                    <p className="text-xs text-slate-400 max-w-xs mb-6">
+                      Hemat memori & CPU. Iframe dinonaktifkan untuk menghentikan beban re-rendering latar belakang.
+                    </p>
+                    <div className="flex flex-col gap-2.5 w-full max-w-xs">
+                      <button
+                        type="button"
+                        onClick={() => setIsPreviewPaused(false)}
+                        className="w-full py-2.5 px-4 rounded-xl text-xs bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-95 transition-all cursor-pointer"
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>Nyalakan Preview</span>
+                      </button>
+                      {devStatus?.status === 'running' && (
+                        <button
+                          type="button"
+                          onClick={handleStopDevServer}
+                          disabled={isStoppingDev}
+                          className="w-full py-2 px-4 rounded-xl text-xs bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50 cursor-pointer"
+                        >
+                          <Square className="w-3.5 h-3.5 fill-current" />
+                          <span>{isStoppingDev ? 'Menghentikan...' : 'Stop Dev Server'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <iframe
+                      id="preview-iframe-mobile"
+                      src={previewUrl}
+                      title="ArtaStudio Mobile Preview"
+                      className="w-full h-full border-0 block"
+                      sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
+                    />
+                    {/* Pengganti halaman error browser saat server preview mati */}
+                    <PreviewOfflineOverlay
+                      compact
+                      state={previewServerState}
+                      context={previewContext}
+                      previewUrl={previewUrl}
+                      onStartServer={handleStartServerFromPreview}
+                      onRetry={handleRetryPreview}
+                    />
+                  </>
+                )}
               </div>
 
               {/* Floating Bottom Bar (Standar Lovable Image 3) */}
@@ -1765,14 +1903,32 @@ export default function App() {
                 )}
               </div>
 
-              {/* Dev Server Auto-Status Indicator */}
-              <div
-                className={`text-xs px-3 py-1.5 rounded-md font-medium border flex items-center gap-1.5 ${
+              {/* Dev Server Auto-Status Indicator (Clickable to sync preview to detected port) */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (devStatus?.port) {
+                    applyManualPortOrUrl(String(devStatus.port));
+                  } else if (devStatus?.url) {
+                    const portMatch = devStatus.url.match(/:(\d+)/);
+                    if (portMatch) {
+                      applyManualPortOrUrl(portMatch[1]);
+                    } else {
+                      applyManualPortOrUrl(devStatus.url);
+                    }
+                  }
+                }}
+                disabled={devStatus?.status !== 'running'}
+                className={`text-xs px-3 py-1.5 rounded-md font-medium border flex items-center gap-1.5 transition-all ${
                   devStatus?.status === 'running'
-                    ? 'bg-emerald-950/40 border-emerald-600/60 text-emerald-300'
-                    : 'bg-slate-800/60 border-slate-700 text-slate-400'
+                    ? 'bg-emerald-950/40 border-emerald-600/60 text-emerald-300 hover:bg-emerald-900/60 hover:border-emerald-500 cursor-pointer active:scale-95 shadow-sm'
+                    : 'bg-slate-800/60 border-slate-700 text-slate-400 cursor-default'
                 }`}
-                title={devStatus?.status === 'running' ? `Server dev aktif di ${devStatus.url || 'port'}` : 'Memulai server dev otomatis...'}
+                title={
+                  devStatus?.status === 'running'
+                    ? `Server dev aktif di ${devStatus.url || `port :${devStatus.port}`}. Klik untuk sinkronkan preview ke port ini.`
+                    : 'Memulai server dev otomatis...'
+                }
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
@@ -1780,9 +1936,16 @@ export default function App() {
                   }`}
                 />
                 <span className="font-mono text-[11px]">
-                  {devStatus?.status === 'running' ? `Port :${devStatus.port || (devStatus.url ? devStatus.url.split(':')[2] : 'Aktif')}` : 'Auto-Starting...'}
+                  {devStatus?.status === 'running'
+                    ? `Port :${devStatus.port || (devStatus.url ? devStatus.url.split(':')[2] : 'Aktif')}`
+                    : 'Auto-Starting...'}
                 </span>
-              </div>
+                {devStatus?.status === 'running' && (
+                  <span className="text-[9px] text-emerald-400/80 font-sans hidden sm:inline ml-0.5">
+                    (Sinkron)
+                  </span>
+                )}
+              </button>
 
               {/* WebSocket Badge */}
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] border border-slate-800 bg-slate-900/50">
@@ -2201,6 +2364,39 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Live Preview On/Off & Pause Toggle Button */}
+                <button
+                  type="button"
+                  onClick={() => setIsPreviewPaused((prev) => !prev)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium border transition-all cursor-pointer ${
+                    !isPreviewPaused
+                      ? 'bg-emerald-950/40 border-emerald-700/60 text-emerald-300 hover:bg-rose-950/40 hover:border-rose-700/60 hover:text-rose-300'
+                      : 'bg-rose-950/40 border-rose-700/60 text-rose-300 hover:bg-emerald-950/40 hover:border-emerald-700/60 hover:text-emerald-300'
+                  }`}
+                  title={
+                    !isPreviewPaused
+                      ? 'Preview Aktif — Klik untuk mematikan / jeda live preview (hemat RAM & CPU)'
+                      : 'Preview Mati — Klik untuk menyalakan kembali live preview'
+                  }
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      !isPreviewPaused ? 'bg-emerald-400 animate-pulse' : 'bg-rose-500'
+                    }`}
+                  />
+                  {!isPreviewPaused ? (
+                    <>
+                      <Pause className="w-3 h-3 text-emerald-400" />
+                      <span>Preview Aktif</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3 h-3 text-rose-400 fill-current" />
+                      <span>Preview Mati</span>
+                    </>
+                  )}
+                </button>
+
                 {/* Manual Port / URL Input Form */}
                 <div className="flex items-center gap-1.5 bg-slate-950 text-[11px] font-mono border border-slate-800 rounded px-2.5 py-1 shadow-inner focus-within:border-amber-500/80 transition-colors shrink-0">
                   <span className="text-[10px] text-slate-500 font-semibold select-none">PORT:</span>
@@ -2266,6 +2462,7 @@ export default function App() {
                             onClick={() => {
                               setSelectedRoutePath(r.path);
                               setIsRouteDropdownOpen(false);
+                              setIsPreviewPaused(false);
                               const base = previewUrl.split('/')[0] + '//' + previewUrl.split('/')[2];
                               const target = `${base}${r.path}`;
                               setPreviewUrl(target);
@@ -2288,6 +2485,7 @@ export default function App() {
 
                   <button
                     onClick={() => {
+                      setIsPreviewPaused(false);
                       const iframe = document.getElementById('preview-iframe') as HTMLIFrameElement;
                       if (iframe) iframe.src = previewUrl;
                     }}
@@ -2320,21 +2518,58 @@ export default function App() {
                       : 'w-[375px]'
                   }`}
                 >
-                  <iframe
-                    id="preview-iframe"
-                    src={previewUrl}
-                    title="ArtaStudio Live Preview"
-                    className="w-full h-full border-0 bg-white"
-                    sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
-                  />
-                  {/* Pengganti halaman error browser saat server preview mati */}
-                  <PreviewOfflineOverlay
-                    state={previewServerState}
-                    context={previewContext}
-                    previewUrl={previewUrl}
-                    onStartServer={handleStartServerFromPreview}
-                    onRetry={handleRetryPreview}
-                  />
+                  {isPreviewPaused ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-8 bg-[#080d18] text-center select-none">
+                      <div className="w-16 h-16 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-center text-rose-400 shadow-2xl mb-4 relative">
+                        <Pause className="w-8 h-8" />
+                        <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-rose-500 rounded-full border-2 border-[#080d18]" />
+                      </div>
+                      <h3 className="text-lg font-bold text-white mb-1.5">Live Preview Dimatikan</h3>
+                      <p className="text-xs text-slate-400 max-w-md mb-6 leading-relaxed">
+                        Hemat memori & CPU. Iframe dinonaktifkan untuk menghentikan re-rendering latar belakang, meringankan beban sistem, dan menghilangkan distraksi.
+                      </p>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setIsPreviewPaused(false)}
+                          className="py-2.5 px-5 rounded-lg text-xs bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold flex items-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
+                        >
+                          <Play className="w-4 h-4 fill-current" />
+                          <span>Nyalakan Preview</span>
+                        </button>
+                        {devStatus?.status === 'running' && (
+                          <button
+                            type="button"
+                            onClick={handleStopDevServer}
+                            disabled={isStoppingDev}
+                            className="py-2.5 px-4 rounded-lg text-xs bg-rose-950/40 hover:bg-rose-900/50 border border-rose-700/60 text-rose-300 flex items-center gap-2 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                            title="Hentikan proses dev server proyek aktif"
+                          >
+                            <Square className="w-3.5 h-3.5 fill-current" />
+                            <span>{isStoppingDev ? 'Menghentikan Server...' : 'Stop Dev Server'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <iframe
+                        id="preview-iframe"
+                        src={previewUrl}
+                        title="ArtaStudio Live Preview"
+                        className="w-full h-full border-0 bg-white"
+                        sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
+                      />
+                      {/* Pengganti halaman error browser saat server preview mati */}
+                      <PreviewOfflineOverlay
+                        state={previewServerState}
+                        context={previewContext}
+                        previewUrl={previewUrl}
+                        onStartServer={handleStartServerFromPreview}
+                        onRetry={handleRetryPreview}
+                      />
+                    </>
+                  )}
                 </div>
               </div>
 
