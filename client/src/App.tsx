@@ -134,6 +134,7 @@ export default function App() {
   // Konteks preview dinamis (port privat, perintah start, status server proyek)
   const [previewContext, setPreviewContext] = useState<PreviewContext | null>(null);
   const [previewServerState, setPreviewServerState] = useState<PreviewServerState>('checking');
+  const [manualPortInput, setManualPortInput] = useState<string>('');
   const [showLogs, setShowLogs] = useState<boolean>(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [isDeploying, setIsDeploying] = useState<boolean>(false);
@@ -603,12 +604,122 @@ export default function App() {
   /** Muat konteks preview (port privat, URL, perintah start) dari package.json & config proyek. */
   const loadPreviewContext = async (targetPath: string): Promise<PreviewContext | null> => {
     if (!targetPath) return null;
+    const manualOverride = localStorage.getItem(`artastudio_preview_port_${targetPath}`);
     const ctx = await fetchPreviewContext(targetPath);
+
+    if (manualOverride) {
+      const trimmed = manualOverride.trim();
+      let targetUrl = trimmed;
+      let portNum = ctx?.port || 8080;
+      if (/^\d+$/.test(trimmed)) {
+        portNum = parseInt(trimmed, 10);
+        targetUrl = `http://localhost:${portNum}`;
+      } else if (!/^https?:\/\//i.test(trimmed)) {
+        targetUrl = `http://${trimmed}`;
+        const m = targetUrl.match(/:(\d+)/);
+        if (m) portNum = parseInt(m[1], 10);
+      } else {
+        const m = targetUrl.match(/:(\d+)/);
+        if (m) portNum = parseInt(m[1], 10);
+      }
+      const overriddenCtx: PreviewContext = ctx
+        ? { ...ctx, port: portNum, url: targetUrl }
+        : {
+            projectPath: targetPath,
+            framework: 'custom',
+            port: portNum,
+            url: targetUrl,
+            startCommand: 'npm run dev',
+            source: 'manual',
+          };
+      setPreviewContext(overriddenCtx);
+      setPreviewUrl(targetUrl);
+      setManualPortInput(String(portNum));
+      return overriddenCtx;
+    }
+
     if (ctx) {
       setPreviewContext(ctx);
-      if (ctx.url) setPreviewUrl(ctx.url);
+      if (ctx.url) {
+        setPreviewUrl(ctx.url);
+        if (ctx.port) setManualPortInput(String(ctx.port));
+      }
     }
     return ctx;
+  };
+
+  /** Terapkan input manual port atau URL dari header preview bar */
+  const applyManualPortOrUrl = (rawInput: string) => {
+    const trimmed = rawInput.trim();
+    if (!trimmed) return;
+
+    let targetUrl = trimmed;
+    let targetPort = '';
+
+    if (/^\d+$/.test(trimmed)) {
+      targetPort = trimmed;
+      targetUrl = `http://localhost:${trimmed}`;
+    } else if (!/^https?:\/\//i.test(trimmed)) {
+      targetUrl = `http://${trimmed}`;
+      const m = targetUrl.match(/:(\d+)/);
+      if (m) targetPort = m[1];
+    } else {
+      const m = targetUrl.match(/:(\d+)/);
+      if (m) targetPort = m[1];
+    }
+
+    // Pertahankan rute halaman aktif jika relevan
+    try {
+      const parsed = new URL(targetUrl);
+      if (selectedRoutePath && selectedRoutePath !== '/' && parsed.pathname === '/') {
+        parsed.pathname = selectedRoutePath;
+        targetUrl = parsed.toString();
+      }
+    } catch {}
+
+    const targetPath = selectedBranchPath || selectedRepo?.defaultPath || '';
+    if (targetPath) {
+      try {
+        localStorage.setItem(`artastudio_preview_port_${targetPath}`, targetPort || targetUrl);
+      } catch {}
+    }
+
+    setPreviewUrl(targetUrl);
+    setManualPortInput(targetPort || trimmed);
+
+    setPreviewContext((prev) => {
+      const pNum = targetPort ? parseInt(targetPort, 10) : (prev?.port || 8080);
+      if (prev) {
+        return { ...prev, port: pNum, url: targetUrl };
+      }
+      return {
+        projectPath: targetPath,
+        framework: 'custom',
+        port: pNum,
+        url: targetUrl,
+        startCommand: 'npm run dev',
+        source: 'manual',
+      };
+    });
+
+    const iframe = document.getElementById('preview-iframe') as HTMLIFrameElement;
+    if (iframe) iframe.src = targetUrl;
+    const mobileIframe = document.getElementById('preview-iframe-mobile') as HTMLIFrameElement;
+    if (mobileIframe) mobileIframe.src = targetUrl;
+
+    setPreviewServerState('checking');
+  };
+
+  /** Reset port manual kembali ke deteksi otomatis */
+  const resetToAutoPort = () => {
+    const targetPath = selectedBranchPath || selectedRepo?.defaultPath || '';
+    if (targetPath) {
+      try {
+        localStorage.removeItem(`artastudio_preview_port_${targetPath}`);
+      } catch {}
+    }
+    setPreviewServerState('checking');
+    loadPreviewContext(targetPath).catch(() => {});
   };
 
   const updatePreviewUrl = (repo: RepoProject, targetPath: string) => {
@@ -1133,18 +1244,47 @@ export default function App() {
                   </span>
                 </button>
 
-                {/* Center: Route Switcher Pill */}
-                <div className="relative">
-                  <button
-                    onClick={() => setIsMobileRouteOpen(!isMobileRouteOpen)}
-                    className="flex items-center gap-1.5 text-[11px] font-mono text-slate-300 bg-slate-950/80 px-2.5 py-1 rounded-full border border-slate-800 active:scale-95 transition-all shadow-inner"
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="truncate max-w-[110px]">
-                      {currentProjectRoutes.find((r) => r.path === selectedRoutePath)?.label || selectedRoutePath}
-                    </span>
-                    <span className="text-[9px] text-slate-500">▾</span>
-                  </button>
+                {/* Center: Route Switcher Pill & Manual Port Pill */}
+                <div className="flex items-center gap-1.5">
+                  <div className="relative">
+                    <button
+                      onClick={() => setIsMobileRouteOpen(!isMobileRouteOpen)}
+                      className="flex items-center gap-1.5 text-[11px] font-mono text-slate-300 bg-slate-950/80 px-2.5 py-1 rounded-full border border-slate-800 active:scale-95 transition-all shadow-inner"
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      <span className="truncate max-w-[80px] sm:max-w-[110px]">
+                        {currentProjectRoutes.find((r) => r.path === selectedRoutePath)?.label || selectedRoutePath}
+                      </span>
+                      <span className="text-[9px] text-slate-500">▾</span>
+                    </button>
+                  </div>
+
+                  {/* Manual Port Pill on Mobile */}
+                  <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-full px-2 py-0.5 text-[10px] font-mono shadow-inner focus-within:border-amber-500/80">
+                    <span className="text-slate-500 font-semibold">:</span>
+                    <input
+                      type="text"
+                      value={manualPortInput}
+                      onChange={(e) => setManualPortInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          applyManualPortOrUrl(manualPortInput);
+                        }
+                      }}
+                      placeholder={previewContext?.port ? String(previewContext.port) : '8082'}
+                      className="w-10 bg-transparent text-amber-300 placeholder-slate-600 focus:outline-none text-[10px]"
+                      title="Ketik port (Enter)"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => applyManualPortOrUrl(manualPortInput)}
+                      className="text-[9px] font-bold text-amber-400 active:scale-90"
+                      title="Terapkan"
+                    >
+                      Go
+                    </button>
+                  </div>
                 </div>
 
                 {/* Right: Refresh, External Tab & Studio Hub */}
@@ -2059,6 +2199,46 @@ export default function App() {
                       <Smartphone className="w-3.5 h-3.5" />
                     </button>
                   </div>
+                </div>
+
+                {/* Manual Port / URL Input Form */}
+                <div className="flex items-center gap-1.5 bg-slate-950 text-[11px] font-mono border border-slate-800 rounded px-2.5 py-1 shadow-inner focus-within:border-amber-500/80 transition-colors shrink-0">
+                  <span className="text-[10px] text-slate-500 font-semibold select-none">PORT:</span>
+                  <input
+                    type="text"
+                    value={manualPortInput}
+                    onChange={(e) => setManualPortInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        applyManualPortOrUrl(manualPortInput);
+                      }
+                    }}
+                    placeholder={previewContext?.port ? String(previewContext.port) : '8082'}
+                    className="w-14 bg-transparent text-amber-300 placeholder-slate-600 focus:outline-none"
+                    title="Ketik nomor port (mis. 8082) atau URL, tekan Enter untuk terapkan"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => applyManualPortOrUrl(manualPortInput)}
+                    className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/20 text-amber-300 hover:bg-amber-500 hover:text-slate-950 transition-colors cursor-pointer"
+                    title="Terapkan Port / URL Manual"
+                  >
+                    Go
+                  </button>
+                  {Boolean(
+                    (selectedBranchPath && localStorage.getItem(`artastudio_preview_port_${selectedBranchPath}`)) ||
+                      (selectedRepo?.defaultPath && localStorage.getItem(`artastudio_preview_port_${selectedRepo.defaultPath}`))
+                  ) && (
+                    <button
+                      type="button"
+                      onClick={resetToAutoPort}
+                      className="text-[10px] text-slate-500 hover:text-amber-400 transition-colors ml-0.5 cursor-pointer"
+                      title="Reset ke auto-detect port dinamis"
+                    >
+                      ↺
+                    </button>
+                  )}
                 </div>
 
                 {/* Route Navigator Dropdown */}

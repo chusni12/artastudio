@@ -16,6 +16,8 @@ interface TerminalInstance {
   term: Terminal;
   fitAddon: FitAddon;
   element: HTMLDivElement;
+  lastCols?: number;
+  lastRows?: number;
 }
 
 export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
@@ -201,11 +203,12 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
     const term = new Terminal({
       cursorBlink: true,
       cursorStyle: 'block',
-      fontSize: isMobile ? 10 : 12,
-      lineHeight: 1.15,
-      fontFamily: '"JetBrains Mono", Menlo, Monaco, Consolas, monospace',
+      fontSize: isMobile ? 11 : 13,
+      lineHeight: 1.2,
+      letterSpacing: 0,
+      fontFamily: '"JetBrains Mono", Menlo, Monaco, Consolas, "Courier New", monospace',
       allowProposedApi: true,
-      convertEol: true,
+      convertEol: false,
       scrollback: 5000,
       theme: {
         background: '#0a0f19',
@@ -300,18 +303,30 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
   };
 
   // Helper untuk melakukan auto-fit responsif dan sync resize ke backend
-  const triggerFit = (inst: TerminalInstance, sId: string) => {
+  const triggerFit = (inst: TerminalInstance, sId: string, force = false) => {
     try {
       if (!inst.element || inst.element.style.display === 'none') return;
+      if (inst.element.clientWidth === 0 || inst.element.clientHeight === 0) return;
+
       inst.fitAddon.fit();
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && inst.term.cols && inst.term.rows) {
+      const cols = inst.term.cols;
+      const rows = inst.term.rows;
+
+      if (!cols || !rows || cols <= 0 || rows <= 0) return;
+      if (!force && inst.lastCols === cols && inst.lastRows === rows) {
+        return; // Dimensi sama persis, jangan spam SIGWINCH / resize ke PTY
+      }
+      inst.lastCols = cols;
+      inst.lastRows = rows;
+
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(
           JSON.stringify({
             channel: 'terminal',
             action: 'resize',
             sessionId: sId,
-            cols: inst.term.cols,
-            rows: inst.term.rows,
+            cols,
+            rows,
           })
         );
       }
@@ -322,7 +337,7 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
   const initSessionOnServer = (sessId: string, pPath?: string) => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
     const inst = terminalInstances.current.get(sessId);
-    if (inst) triggerFit(inst, sessId);
+    if (inst) triggerFit(inst, sessId, true);
     wsRef.current.send(
       JSON.stringify({
         channel: 'terminal',
@@ -335,46 +350,59 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
     );
   };
 
+  // Stabilkan font monospace: Begitu webfont JetBrains Mono selesai dimuat browser, hitung ulang grid
+  useEffect(() => {
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      document.fonts.ready.then(() => {
+        terminalInstances.current.forEach((inst, sId) => {
+          triggerFit(inst, sId, true);
+        });
+      });
+    }
+  }, []);
+
   // Efek ketika berganti Tab Role atau berganti Proyek
   useEffect(() => {
     if (!containerRef.current) return;
 
     // Pastikan instance untuk sesi ini sudah ada
-    const currentInst = getOrCreateTerminal(currentSessionId, projectPath);
+    getOrCreateTerminal(currentSessionId, projectPath);
 
     // Tampilkan elemen terminal aktif, dan sembunyikan semua terminal sesi lain
     terminalInstances.current.forEach((inst, sId) => {
       if (sId === currentSessionId) {
         inst.element.style.display = 'flex';
-        // Jalankan fit beruntun (immediate, frame ke-1, dan 120ms) agar transisi flexbox CSS selesai merender ukuran nyata
-        triggerFit(inst, sId);
+        // Tunggu satu requestAnimationFrame agar CSS flexbox render ukuran nyata tanpa loncat
         requestAnimationFrame(() => {
-          triggerFit(inst, sId);
+          triggerFit(inst, sId, true);
           inst.term.focus();
         });
-        setTimeout(() => {
-          triggerFit(inst, sId);
-          inst.term.focus();
-        }, 120);
       } else {
         inst.element.style.display = 'none';
       }
     });
   }, [currentSessionId, projectPath]);
 
-  // Pasang ResizeObserver pada container agar begitu ukuran berubah langsung fit presisi & auto-stretch
+  // Pasang ResizeObserver pada container dengan debounce agar resize tidak membombardir PTY
   useEffect(() => {
     if (!containerRef.current || typeof ResizeObserver === 'undefined') return;
 
+    let resizeTimer: number | undefined;
     const observer = new ResizeObserver(() => {
-      const activeInst = terminalInstances.current.get(currentSessionIdRef.current);
-      if (activeInst && activeInst.element.style.display !== 'none') {
-        triggerFit(activeInst, currentSessionIdRef.current);
-      }
+      if (resizeTimer) window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        const activeInst = terminalInstances.current.get(currentSessionIdRef.current);
+        if (activeInst && activeInst.element.style.display !== 'none') {
+          triggerFit(activeInst, currentSessionIdRef.current);
+        }
+      }, 100);
     });
 
     observer.observe(containerRef.current);
-    return () => observer.disconnect();
+    return () => {
+      if (resizeTimer) window.clearTimeout(resizeTimer);
+      observer.disconnect();
+    };
   }, []);
 
   // Sinkronkan status worker aktif saat berganti proyek
@@ -499,7 +527,7 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
     const newInst = getOrCreateTerminal(sId, projectPath);
     newInst.element.style.display = 'flex';
     requestAnimationFrame(() => {
-      triggerFit(newInst, sId);
+      triggerFit(newInst, sId, true);
       newInst.term.focus();
     });
   };
