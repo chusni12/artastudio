@@ -440,120 +440,47 @@ export const StudioProjectHubModal: React.FC<StudioProjectHubModalProps> = ({
         {/* Master Detail Layout */}
         <div className="flex-1 flex overflow-hidden">
           {/* Left Navigation Sidebar */}
-          <div className="w-56 border-r border-slate-800/80 bg-[#080d16] flex flex-col p-2 space-y-1 shrink-0 text-xs">
-            <button
-              onClick={() => setActiveTab('analytics')}
-              className={`w-full text-left px-3 py-2 rounded-lg font-medium transition-colors flex items-center gap-2.5 cursor-pointer ${
-                activeTab === 'analytics'
-                  ? 'bg-amber-500 text-slate-950 font-bold shadow'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
-              }`}
-            >
-              <span>📊</span>
-              <span>Analitik & Traffic</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('database')}
-              className={`w-full text-left px-3 py-2 rounded-lg font-medium transition-colors flex items-center gap-2.5 cursor-pointer ${
-                activeTab === 'database'
-                  ? 'bg-amber-500 text-slate-950 font-bold shadow'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
-              }`}
-            >
-              <span>🗄️</span>
-              <span>Cloud Storage & Database</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('ai')}
-              className={`w-full text-left px-3 py-2 rounded-lg font-medium transition-colors flex items-center gap-2.5 cursor-pointer ${
-                activeTab === 'ai'
-                  ? 'bg-amber-500 text-slate-950 font-bold shadow'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
-              }`}
-            >
-              <span>🤖</span>
-              <span>AI Suite & Engine</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('domains')}
-              className={`w-full text-left px-3 py-2 rounded-lg font-medium transition-colors flex items-center gap-2.5 cursor-pointer ${
-                activeTab === 'domains'
-                  ? 'bg-amber-500 text-slate-950 font-bold shadow'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
-              }`}
-            >
-              <span>🌐</span>
-              <span>Domain & Edge DNS</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('security')}
-              className={`w-full text-left px-3 py-2 rounded-lg font-medium transition-colors flex items-center gap-2.5 cursor-pointer ${
-                activeTab === 'security'
-                  ? 'bg-amber-500 text-slate-950 font-bold shadow'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
-              }`}
-            >
-              <span>🛡️</span>
-              <span>Pemeriksaan Keamanan</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('seo')}
-              className={`w-full text-left px-3 py-2 rounded-lg font-medium transition-colors flex items-center gap-2.5 cursor-pointer ${
-                activeTab === 'seo'
-                  ? 'bg-amber-500 text-slate-950 font-bold shadow'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
-              }`}
-            >
-              <span>🔍</span>
-              <span>SEO & AI Search</span>
-            </button>
-
-            <div className="border-t border-slate-800/80 my-2 pt-2">
-              <button
-                onClick={() => setActiveTab('usage')}
-                className={`w-full text-left px-3 py-2 rounded-lg font-medium transition-colors flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'usage'
-                    ? 'bg-amber-500 text-slate-950 font-bold shadow'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
-                }`}
-              >
-                <span>📈</span>
-                <span>Usage & Kuota</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('settings')}
-                className={`w-full text-left px-3 py-2 rounded-lg font-medium transition-colors flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'settings'
-                    ? 'bg-amber-500 text-slate-950 font-bold shadow'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
-                }`}
-              >
-                <span>⚙️</span>
-                <span>Pengaturan & Secrets</span>
-              </button>
-
-              {/* Sub-menu Git di bawah Pengaturan (Standar Lovable Image 3) */}
-              <button
-                onClick={() => setActiveTab('git')}
-                className={`w-full text-left px-3 py-2 rounded-lg font-medium transition-colors flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'git'
-                    ? 'bg-amber-500 text-slate-950 font-bold shadow'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
-                }`}
-              >
-                <GithubIcon className="w-4 h-4 shrink-0" />
-                <span className="flex-1">Git</span>
-                {gitStatus?.connected && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                )}
-              </button>
-            </div>
+          <div className="w-56 border-r border-slate-800/80 bg-[#080d16] flex flex-col p-2 space-y-1 shrink-0 text-xs overflow-y-auto">
+            {([
+              { id: 'analytics', label: 'Analitik', icon: BarChart2 },
+              { id: 'connectors', label: 'Konektor Layanan', icon: Zap },
+              { id: 'database', label: 'Database', icon: Database },
+              { id: 'users', label: 'Users & Auth', icon: Users },
+              { id: 'storage', label: 'Storage R2', icon: HardDrive },
+              { id: 'functions', label: 'Edge Functions', icon: Cpu },
+              { id: 'cron', label: 'Cron Jobs', icon: Clock },
+              { id: 'ai', label: 'AI Suite & Engine', icon: Bot },
+              { id: 'domains', label: 'Domain & Edge DNS', icon: Globe },
+              { id: 'security', label: 'Keamanan', icon: ShieldCheck },
+              { id: 'seo', label: 'SEO & AI Search', icon: Search },
+              { id: 'usage', label: 'Usage & Kuota', icon: Activity, dividerBefore: true },
+              { id: 'settings', label: 'Pengaturan & Secrets', icon: Settings },
+              { id: 'git', label: 'Git', icon: GithubIcon },
+            ] as const).map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <React.Fragment key={item.id}>
+                  {'dividerBefore' in item && item.dividerBefore && (
+                    <div className="border-t border-slate-800/80 my-1.5 pt-1.5" />
+                  )}
+                  <button
+                    onClick={() => setActiveTab(item.id)}
+                    className={`w-full text-left px-3 py-2 rounded-lg font-medium transition-colors flex items-center gap-2.5 cursor-pointer ${
+                      isActive
+                        ? 'bg-amber-500 text-slate-950 font-bold shadow'
+                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-slate-950' : 'text-slate-400'}`} />
+                    <span className="flex-1 truncate">{item.label}</span>
+                    {item.id === 'git' && gitStatus?.connected && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse ml-auto" />
+                    )}
+                  </button>
+                </React.Fragment>
+              );
+            })}
           </div>
 
           {/* Right Content Panel */}
@@ -638,189 +565,46 @@ export const StudioProjectHubModal: React.FC<StudioProjectHubModalProps> = ({
               </div>
             )}
 
-            {/* 2. DATABASE TAB */}
+            {/* 2. CONNECTORS TAB */}
+            {activeTab === 'connectors' && (
+              <Suspense fallback={<HubTabFallback title="Konektor Layanan" />}>
+                <HubConnectorsTab projectPath={activePath} projectName={projectName} />
+              </Suspense>
+            )}
+
+            {/* 3. DATABASE TAB */}
             {activeTab === 'database' && (
-              <div className="space-y-4 max-w-2xl">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                    <span>Cloud Storage & Database Services</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                      {projectName}
-                    </span>
-                  </h3>
-                  <p className="text-slate-400 text-[11px] mt-0.5">
-                    Informasi koneksi basis data aktif untuk proyek <span className="text-amber-400 font-semibold">{projectName}</span>.
-                  </p>
-                </div>
+              <Suspense fallback={<HubTabFallback title="Database" />}>
+                <HubDatabaseVisualizerTab projectName={projectName} />
+              </Suspense>
+            )}
 
-                <div className="space-y-2.5">
-                  {isArtaLoka && (
-                    <>
-                      <div className="p-3.5 rounded-xl border border-emerald-800/50 bg-emerald-950/20 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <span className="text-xl">⚡</span>
-                          <div>
-                            <div className="font-bold text-slate-200">Supabase Cloud PostgreSQL</div>
-                            <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                              danjrtinfrxpqwcuadob.supabase.co · 147 Tabel RLS Aktif
-                            </div>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-900 text-emerald-300 font-bold font-mono">
-                          Connected
-                        </span>
-                      </div>
+            {/* 4. USERS & AUTH TAB */}
+            {activeTab === 'users' && (
+              <Suspense fallback={<HubTabFallback title="Users & Auth" />}>
+                <HubUsersAuthTab projectName={projectName} />
+              </Suspense>
+            )}
 
-                      <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-900/40 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <span className="text-xl">📦</span>
-                          <div>
-                            <div className="font-bold text-slate-200">Cloudflare R2 Object Storage</div>
-                            <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                              cdn.artaloka.com · Bucket Asset & Video Tutorial
-                            </div>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400 font-mono">
-                          Linked
-                        </span>
-                      </div>
+            {/* 5. STORAGE R2 TAB */}
+            {activeTab === 'storage' && (
+              <Suspense fallback={<HubTabFallback title="Storage R2" />}>
+                <HubStorageR2Tab projectSlug={projectId || projectName.toLowerCase().replace(/\s+/g, '-')} />
+              </Suspense>
+            )}
 
-                      <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-900/40 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <span className="text-xl">🐳</span>
-                          <div>
-                            <div className="font-bold text-slate-200">Local Docker / Supabase CLI</div>
-                            <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                              {import.meta.env.DEV
-                                ? 'http://127.0.0.1:54321 · Local Development Instance'
-                                : 'Local Development Instance (Supabase CLI)'}
-                            </div>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400 font-mono">
-                          Idle
-                        </span>
-                      </div>
-                    </>
-                  )}
+            {/* 6. EDGE FUNCTIONS TAB */}
+            {activeTab === 'functions' && (
+              <Suspense fallback={<HubTabFallback title="Edge Functions" />}>
+                <HubEdgeFunctionsTab projectName={projectName} />
+              </Suspense>
+            )}
 
-                  {isTahqiq && (
-                    <>
-                      <div className="p-3.5 rounded-xl border border-emerald-800/50 bg-emerald-950/20 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <span className="text-xl">⚡</span>
-                          <div>
-                            <div className="font-bold text-slate-200">Drizzle SQLite / Cloudflare D1</div>
-                            <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                              DB: tahqiq-production · Cloudflare D1 Serverless SQL
-                            </div>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-900 text-emerald-300 font-bold font-mono">
-                          Connected
-                        </span>
-                      </div>
-
-                      <div className="p-3.5 rounded-xl border border-cyan-800/50 bg-cyan-950/20 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <span className="text-xl">🔄</span>
-                          <div>
-                            <div className="font-bold text-slate-200">Drizzle ORM Migrations</div>
-                            <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                              drizzle/ · SQLite Local & Edge Sync (D1 Engine)
-                            </div>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded text-[10px] bg-cyan-900 text-cyan-300 font-bold font-mono">
-                          Ready
-                        </span>
-                      </div>
-
-                      <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-900/40 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <span className="text-xl">🔐</span>
-                          <div>
-                            <div className="font-bold text-slate-200">Supabase Auth & Storage</div>
-                            <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                              tahqiq-auth · Shared Auth & User Session Instance
-                            </div>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400 font-mono">
-                          Linked
-                        </span>
-                      </div>
-                    </>
-                  )}
-
-                  {isArtaStudio && (
-                    <>
-                      <div className="p-3.5 rounded-xl border border-emerald-800/50 bg-emerald-950/20 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <span className="text-xl">🗄️</span>
-                          <div>
-                            <div className="font-bold text-slate-200">Local Repository Registry & State</div>
-                            <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                              projects.json & git state · Local Repository Manager
-                            </div>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-900 text-emerald-300 font-bold font-mono">
-                          Connected
-                        </span>
-                      </div>
-
-                      <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-900/40 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <span className="text-xl">⚙️</span>
-                          <div>
-                            <div className="font-bold text-slate-200">Process Manager & Server Registry</div>
-                            <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                              Active Dev Servers (Vite & TanStack) · In-Memory Process Registry
-                            </div>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-900 text-emerald-300 font-mono font-bold">
-                          Running
-                        </span>
-                      </div>
-
-                      <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-900/40 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <span className="text-xl">🧠</span>
-                          <div>
-                            <div className="font-bold text-slate-200">Development Suite Storage</div>
-                            <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                              ~/.gemini/antigravity-cli · Cache & Activity Logs
-                            </div>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400 font-mono">
-                          Active
-                        </span>
-                      </div>
-                    </>
-                  )}
-
-                  {!isArtaLoka && !isTahqiq && !isArtaStudio && (
-                    <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-900/40 flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <span className="text-xl">📁</span>
-                        <div>
-                          <div className="font-bold text-slate-200">Local Project Workspace</div>
-                          <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                            {activePath || 'Standard Workspace Storage'}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-900 text-emerald-300 font-mono font-bold">
-                        Mounted
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
+            {/* 7. CRON JOBS TAB */}
+            {activeTab === 'cron' && (
+              <Suspense fallback={<HubTabFallback title="Cron Jobs" />}>
+                <HubCronJobsTab projectPath={activePath} projectName={projectName} />
+              </Suspense>
             )}
 
             {/* 3. AI SUITE TAB */}
@@ -1244,28 +1028,11 @@ export const StudioProjectHubModal: React.FC<StudioProjectHubModalProps> = ({
               </div>
             )}
 
-            {/* 7. USAGE TAB */}
+            {/* 12. USAGE TAB */}
             {activeTab === 'usage' && (
-              <div className="space-y-4 max-w-2xl">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                    <span>Usage & Kuota Layanan</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                      {projectName}
-                    </span>
-                  </h3>
-                  <p className="text-slate-400 text-[11px] mt-0.5">
-                    Informasi konsumsi kuota CPU, bandwidth, dan request API untuk <span className="text-amber-400 font-semibold">{projectName}</span>.
-                  </p>
-                </div>
-                <div className="p-8 rounded-xl border border-slate-800 bg-slate-900/30 text-center space-y-2">
-                  <span className="text-2xl">📈</span>
-                  <div className="font-bold text-slate-200">Dalam Pengembangan</div>
-                  <p className="text-slate-400 text-xs max-w-md mx-auto">
-                    Modul metrik pemakaian kuota Cloudflare Workers dan token AI sedang disiapkan untuk rilis versi online SaaS.
-                  </p>
-                </div>
-              </div>
+              <Suspense fallback={<HubTabFallback title="Usage & Kuota" />}>
+                <HubUsageMetricsTab projectName={projectName} projectPath={activePath} />
+              </Suspense>
             )}
 
             {/* 8. SETTINGS & SECRETS TAB */}
