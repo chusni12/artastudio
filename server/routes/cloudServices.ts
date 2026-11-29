@@ -647,7 +647,7 @@ router.get('/cron/jobs', async (req: Request, res: Response) => {
             foundConfigFile = relPath;
             const items = match[1]
               .split(',')
-              .map((s) => s.replace(/["'\s]/g, '').trim())
+              .map((s) => s.trim().replace(/^["']|["']$/g, '').trim())
               .filter(Boolean);
             extractedCrons.push(...items);
             break;
