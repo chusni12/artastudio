@@ -798,7 +798,11 @@ function createMainWindow() {
     }
   });
 
-  // Keyboard shortcut listener: F12 / Ctrl+Shift+I (DevTools), F5 / Ctrl+R (Reload)
+  // Keyboard shortcut listener:
+  // - F12 / Ctrl+Shift+I (DevTools)
+  // - F5 / Ctrl+R (Reload)
+  // - F11 / Alt+Enter (Toggle Fullscreen AppImage/Electron)
+  // - Escape (Keluar dari Fullscreen Mode jika sedang aktif)
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
 
@@ -806,6 +810,9 @@ function createMainWindow() {
     const isDevTools = (input.control || input.meta) && input.shift && input.key.toLowerCase() === 'i';
     const isReload = (input.control || input.meta) && input.key.toLowerCase() === 'r';
     const isF5 = input.key === 'F5';
+    const isF11 = input.key === 'F11';
+    const isAltEnter = input.alt && input.key === 'Enter';
+    const isEscape = input.key === 'Escape';
 
     if (isF12 || isDevTools) {
       event.preventDefault();
@@ -817,6 +824,17 @@ function createMainWindow() {
     } else if (isF5 || isReload) {
       event.preventDefault();
       mainWindow.webContents.reload();
+    } else if (isF11 || isAltEnter) {
+      event.preventDefault();
+      const currentFs = mainWindow.isFullScreen();
+      mainWindow.setFullScreen(!currentFs);
+      console.log(`[ArtaStudio Desktop] Toggled fullscreen via keyboard: ${!currentFs}`);
+    } else if (isEscape) {
+      if (mainWindow.isFullScreen()) {
+        event.preventDefault();
+        mainWindow.setFullScreen(false);
+        console.log('[ArtaStudio Desktop] Exited fullscreen via Escape key');
+      }
     }
   });
 
@@ -909,6 +927,30 @@ function createMainWindow() {
     return { action: 'allow' };
   });
 
+  mainWindow.on('enter-full-screen', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('desktop:fullscreen-changed', true);
+    }
+  });
+
+  mainWindow.on('leave-full-screen', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('desktop:fullscreen-changed', false);
+    }
+  });
+
+  mainWindow.on('maximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('desktop:maximize-changed', true);
+    }
+  });
+
+  mainWindow.on('unmaximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('desktop:maximize-changed', false);
+    }
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -940,6 +982,72 @@ ipcMain.on('desktop:toggle-devtools', () => {
       mainWindow.webContents.openDevTools({ mode: 'detach' });
     }
   }
+});
+
+// Window Manager IPC Handlers for AppImage / Electron
+ipcMain.on('desktop:window-toggle-fullscreen', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    const nextState = !mainWindow.isFullScreen();
+    mainWindow.setFullScreen(nextState);
+    console.log(`[ArtaStudio Desktop] IPC setFullScreen: ${nextState}`);
+  }
+});
+
+ipcMain.on('desktop:window-exit-fullscreen', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setFullScreen(false);
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    }
+    console.log('[ArtaStudio Desktop] IPC exit-fullscreen called');
+  }
+});
+
+ipcMain.on('desktop:window-restore-normal', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isFullScreen()) {
+      mainWindow.setFullScreen(false);
+    }
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    }
+    mainWindow.setSize(1440, 900);
+    mainWindow.center();
+    console.log('[ArtaStudio Desktop] IPC restore-normal window (1440x900) called');
+  }
+});
+
+ipcMain.on('desktop:window-minimize', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.minimize();
+  }
+});
+
+ipcMain.on('desktop:window-maximize', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    } else {
+      mainWindow.maximize();
+    }
+  }
+});
+
+ipcMain.on('desktop:window-close', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.close();
+  }
+});
+
+ipcMain.handle('desktop:window-get-state', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    return {
+      isFullScreen: mainWindow.isFullScreen(),
+      isMaximized: mainWindow.isMaximized(),
+      isMinimized: mainWindow.isMinimized(),
+    };
+  }
+  return { isFullScreen: false, isMaximized: false, isMinimized: false };
 });
 
 // Single Instance Lock

@@ -51,6 +51,7 @@ import {
   Smartphone,
   Maximize2,
   Minimize2,
+  Minus,
   Save,
   RotateCcw,
   Layout,
@@ -311,13 +312,56 @@ export default function App() {
   const [windowToast, setWindowToast] = useState<string | null>(null);
   const windowMenuRef = useRef<HTMLDivElement>(null);
 
-  // Monitor native browser fullscreen changes
+  // Detect whether running inside Electron / Linux AppImage
+  const isDesktopApp = Boolean(
+    typeof window !== 'undefined' && (window as any).artastudioDesktop?.isElectron
+  );
+
+  // Monitor fullscreen changes (Both HTML5 DOM and Native Desktop AppImage / Electron)
   useEffect(() => {
     const handleFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
     document.addEventListener('fullscreenchange', handleFsChange);
-    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+
+    const desktop = (window as any).artastudioDesktop;
+    let unsubFs = () => {};
+    if (desktop) {
+      if (typeof desktop.getWindowState === 'function') {
+        desktop.getWindowState().then((state: any) => {
+          if (state?.isFullScreen) setIsFullscreen(true);
+        }).catch(() => {});
+      }
+      if (typeof desktop.onFullScreenChange === 'function') {
+        unsubFs = desktop.onFullScreenChange((isFs: boolean) => {
+          setIsFullscreen(Boolean(isFs));
+        });
+      }
+    }
+
+    // Global keyboard trap for Escape and F11 to unlock window from full mode
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (desktop && typeof desktop.exitFullscreen === 'function') {
+          desktop.exitFullscreen();
+        }
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+      } else if (e.key === 'F11') {
+        if (desktop && typeof desktop.toggleFullscreen === 'function') {
+          e.preventDefault();
+          desktop.toggleFullscreen();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFsChange);
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+      unsubFs();
+    };
   }, []);
 
   // Close window menu when clicked outside
@@ -384,25 +428,60 @@ export default function App() {
     } catch (_) {}
   };
 
-  // Reset layout to default (and exit fullscreen if active)
+  // Reset layout to default (and exit fullscreen from AppImage & DOM)
   const handleResetLayout = () => {
+    const desktop = (window as any).artastudioDesktop;
+    if (desktop) {
+      if (typeof desktop.restoreNormalWindow === 'function') {
+        desktop.restoreNormalWindow();
+      } else if (typeof desktop.exitFullscreen === 'function') {
+        desktop.exitFullscreen();
+      }
+    }
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     }
     setIsSidebarOpen(true);
     setIsChatOpen(true);
     setChatWidthPercent(45);
-    setWindowToast('Ukuran jendela dikembalikan ke standar (Split 45:55)!');
+    setWindowToast(
+      isDesktopApp
+        ? 'Ukuran AppImage dikembalikan ke jendela normal (1440x900) & Split 45:55!'
+        : 'Ukuran jendela dikembalikan ke standar (Split 45:55)!'
+    );
     setTimeout(() => setWindowToast(null), 2500);
     setIsWindowMenuOpen(false);
   };
 
-  // Toggle browser fullscreen
+  // Toggle fullscreen (AppImage / Electron window or Web browser)
   const handleToggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
+    const desktop = (window as any).artastudioDesktop;
+    if (desktop && typeof desktop.toggleFullscreen === 'function') {
+      desktop.toggleFullscreen();
     } else {
-      document.exitFullscreen().catch(() => {});
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+    setIsWindowMenuOpen(false);
+  };
+
+  // Minimize Desktop AppImage to taskbar
+  const handleDesktopMinimize = () => {
+    const desktop = (window as any).artastudioDesktop;
+    if (desktop && typeof desktop.minimize === 'function') {
+      desktop.minimize();
+    }
+    setIsWindowMenuOpen(false);
+  };
+
+  // Close Desktop AppImage
+  const handleDesktopClose = () => {
+    const desktop = (window as any).artastudioDesktop;
+    if (desktop && typeof desktop.close === 'function') {
+      desktop.close();
     }
     setIsWindowMenuOpen(false);
   };
@@ -2000,14 +2079,16 @@ export default function App() {
 
               {/* Window Manager Dropdown Popover */}
               {isWindowMenuOpen && (
-                <div className="absolute top-full left-0 mt-2 w-80 bg-[#0f172a] border border-slate-700/80 rounded-xl shadow-2xl z-50 p-3 flex flex-col gap-2.5 backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-150">
+                <div className="absolute top-full left-0 mt-2 w-84 bg-[#0f172a] border border-slate-700/80 rounded-xl shadow-2xl z-50 p-3.5 flex flex-col gap-2.5 backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-150">
                   <div className="flex items-center justify-between border-b border-slate-800 pb-2 px-1">
                     <div className="flex items-center gap-2">
                       <Layout className="w-4 h-4 text-amber-400" />
-                      <span className="text-xs font-bold text-slate-200">Pengaturan Jendela & Layar</span>
+                      <span className="text-xs font-bold text-slate-200">
+                        {isDesktopApp ? 'Pengaturan Jendela AppImage' : 'Pengaturan Jendela & Layar'}
+                      </span>
                     </div>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
-                      {isFullscreen ? 'Layar Penuh' : 'Standar'}
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700">
+                      {isDesktopApp ? 'Desktop AppImage' : isFullscreen ? 'Layar Penuh' : 'Standar'}
                     </span>
                   </div>
 
@@ -2016,14 +2097,20 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleResetLayout}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold transition-all group cursor-pointer"
-                      title="Kembalikan ukuran terminal & preview ke normal seimbang (split 45:55) dan keluar dari full screen"
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold transition-all group cursor-pointer shadow-sm"
+                      title={
+                        isDesktopApp
+                          ? 'Bebaskan AppImage dari Full Screen, kembalikan ukuran window normal (1440x900) dan split 45:55'
+                          : 'Kembalikan ukuran terminal & preview ke normal seimbang (split 45:55) dan keluar dari full screen'
+                      }
                     >
                       <div className="flex items-center gap-2">
                         <RotateCcw className="w-4 h-4 text-amber-400 group-hover:-rotate-45 transition-transform" />
                         <span>Kembalikan Ukuran Normal</span>
                       </div>
-                      <span className="text-[10px] font-mono opacity-80">Default Split</span>
+                      <span className="text-[10px] font-mono opacity-80">
+                        {isDesktopApp ? '1440x900' : 'Split 45%'}
+                      </span>
                     </button>
 
                     <button
@@ -2037,10 +2124,34 @@ export default function App() {
                         ) : (
                           <Maximize2 className="w-4 h-4 text-indigo-400" />
                         )}
-                        <span>{isFullscreen ? 'Keluar Layar Penuh (Exit Fullscreen)' : 'Mode Layar Penuh (Fullscreen)'}</span>
+                        <span>
+                          {isFullscreen
+                            ? isDesktopApp
+                              ? 'Keluar Layar Penuh AppImage'
+                              : 'Keluar Layar Penuh (Exit Fullscreen)'
+                            : isDesktopApp
+                            ? 'Mode Layar Penuh AppImage'
+                            : 'Mode Layar Penuh (Fullscreen)'}
+                        </span>
                       </div>
-                      <span className="text-[10px] font-mono text-slate-400">{isFullscreen ? 'Esc' : 'F11'}</span>
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {isFullscreen ? 'Esc' : 'F11'}
+                      </span>
                     </button>
+
+                    {isDesktopApp && (
+                      <button
+                        type="button"
+                        onClick={handleDesktopMinimize}
+                        className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white text-xs transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Minus className="w-4 h-4 text-slate-400" />
+                          <span>Minimize AppImage ke Taskbar</span>
+                        </div>
+                        <span className="text-[10px] font-mono text-slate-500">Minimize</span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Quick Layout Presets */}
@@ -2268,6 +2379,62 @@ export default function App() {
                   'Publikasi ke Edge'
                 )}
               </button>
+
+              {/* Desktop AppImage Window Controls & Fullscreen Quick Exit Pill */}
+              <div className="flex items-center gap-1 border-l border-slate-800/80 pl-2.5 ml-1">
+                {isFullscreen && (
+                  <button
+                    type="button"
+                    onClick={handleResetLayout}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/50 transition-all cursor-pointer shadow-sm animate-pulse"
+                    title="Keluar dari Layar Penuh dan kembalikan ukuran normal (Esc / F11)"
+                  >
+                    <Minimize2 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Keluar Full Mode</span>
+                  </button>
+                )}
+
+                {isDesktopApp && (
+                  <div className="flex items-center bg-slate-900 border border-slate-700/80 rounded-md overflow-hidden text-slate-400">
+                    <button
+                      type="button"
+                      onClick={handleDesktopMinimize}
+                      className="p-1.5 hover:bg-slate-800 hover:text-slate-200 transition-colors cursor-pointer"
+                      title="Minimize AppImage ke taskbar"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetLayout}
+                      className="p-1.5 hover:bg-slate-800 hover:text-amber-300 transition-colors cursor-pointer border-l border-slate-800"
+                      title="Kembalikan ukuran normal jendela AppImage (1440x900)"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleFullscreen}
+                      className="p-1.5 hover:bg-slate-800 hover:text-indigo-300 transition-colors cursor-pointer border-l border-slate-800"
+                      title={isFullscreen ? "Keluar Layar Penuh (Esc)" : "Layar Penuh (F11)"}
+                    >
+                      {isFullscreen ? (
+                        <Minimize2 className="w-3.5 h-3.5 text-rose-400" />
+                      ) : (
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDesktopClose}
+                      className="p-1.5 hover:bg-rose-600 hover:text-white transition-colors cursor-pointer border-l border-slate-800"
+                      title="Tutup AppImage"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </header>
 
