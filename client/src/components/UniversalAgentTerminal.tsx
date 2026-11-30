@@ -656,14 +656,14 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
       className="flex-1 flex flex-col bg-[#0a0f19] h-full overflow-hidden select-text cursor-text"
     >
       {/* Orca Dual-Role Tab Header: [✓ Pemikir] & [• Worker 1..32] */}
-      <div className="h-9 border-b border-slate-800/80 bg-[#090d16] px-2 flex items-center justify-between text-xs shrink-0 select-none overflow-x-auto no-scrollbar">
-        {/* Left: Role Tabs */}
-        <div className="flex items-center gap-1">
+      <div className="min-h-[40px] h-10 border-b border-slate-800/80 bg-[#090d16] px-2 flex items-center justify-between text-xs shrink-0 select-none gap-2">
+        {/* Left: Role Tabs (Horizontally scrollable with no intrusive scrollbar) */}
+        <div className="flex-1 min-w-0 overflow-x-auto no-scrollbar flex items-center gap-1 py-1">
           {/* Tab Pemikir (The Thinker / Planner) */}
           <button
             type="button"
             onClick={() => setActiveRoleId('thinker')}
-            className={`px-3 py-1.5 text-xs rounded-t-md flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs rounded-t-md shrink-0 whitespace-nowrap flex items-center gap-1.5 transition-all cursor-pointer ${
               activeRoleId === 'thinker'
                 ? 'bg-[#0a0f19] text-emerald-300 font-bold border-t-2 border-emerald-400 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
@@ -694,7 +694,7 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
               <div
                 key={wId}
                 onClick={() => setActiveRoleId(`worker_${wId}`)}
-                className={`group/w px-2.5 py-1.5 text-xs rounded-t-md flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`group/w px-2.5 py-1.5 text-xs rounded-t-md shrink-0 whitespace-nowrap flex items-center gap-1.5 transition-all cursor-pointer ${
                   isSelected
                     ? 'bg-[#0a0f19] text-amber-300 font-bold border-t-2 border-amber-400 shadow-sm'
                     : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
@@ -725,7 +725,7 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
             <button
               type="button"
               onClick={handleAddWorker}
-              className="px-2 py-1 text-[11px] rounded bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-amber-400 border border-slate-800 hover:border-slate-700 transition-colors cursor-pointer flex items-center gap-1"
+              className="px-2 py-1 text-[11px] rounded shrink-0 whitespace-nowrap bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-amber-400 border border-slate-800 hover:border-slate-700 transition-colors cursor-pointer flex items-center gap-1"
               title={`Tambah Worker Eksekutor (Maksimal ${maxWorkers})`}
             >
               <span>+ Worker</span>
@@ -733,8 +733,8 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
           )}
         </div>
 
-        {/* Right: Quick CLI launchers & Clear */}
-        <div className="flex items-center gap-1.5">
+        {/* Right: Quick CLI launchers & Clear (Pinned, never covered) */}
+        <div className="shrink-0 flex items-center gap-1.5 pl-2 border-l border-slate-800/80 bg-[#090d16]">
           {activeRoleId.startsWith('worker') && (
             <div className="hidden sm:flex items-center gap-1 mr-1 text-[10px] font-mono">
               <button
@@ -876,7 +876,7 @@ export const UniversalAgentTerminal: React.FC<UniversalAgentTerminalProps> = ({
         </form>
 
         {/* Quick Functional Keys */}
-        <div className="h-7 px-2 flex items-center gap-1.5 overflow-x-auto text-[10px] font-mono">
+        <div className="h-7 px-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[10px] font-mono">
           <button
             type="button"
             onClick={() => {
