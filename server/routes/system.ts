@@ -286,4 +286,49 @@ router.post('/apply-update', async (_req: Request, res: Response) => {
   }
 });
 
+/**
+ * Native Linux Window Manager Endpoint
+ * Controls AppImage / Desktop Window directly using wmctrl or OS window manager
+ */
+router.post('/window-manager', async (req: Request, res: Response) => {
+  const { action } = req.body || {};
+
+  try {
+    if (process.platform === 'linux') {
+      if (action === 'restore' || action === 'normal') {
+        // Remove fullscreen and maximized states, then set normal 1440x900 window geometry
+        await execAsync(
+          'wmctrl -r "ArtaStudio" -b remove,fullscreen,maximized_vert,maximized_horz && wmctrl -r "ArtaStudio" -e 0,100,80,1440,900'
+        );
+        return res.json({ success: true, action: 'restore', size: '1440x900' });
+      }
+
+      if (action === 'exit-fullscreen') {
+        await execAsync('wmctrl -r "ArtaStudio" -b remove,fullscreen');
+        return res.json({ success: true, action: 'exit-fullscreen' });
+      }
+
+      if (action === 'fullscreen') {
+        await execAsync('wmctrl -r "ArtaStudio" -b toggle,fullscreen');
+        return res.json({ success: true, action: 'fullscreen' });
+      }
+
+      if (action === 'minimize') {
+        await execAsync('wmctrl -r "ArtaStudio" -b add,hidden || wmctrl -r "ArtaStudio" -b add,shaded');
+        return res.json({ success: true, action: 'minimize' });
+      }
+
+      if (action === 'maximize') {
+        await execAsync('wmctrl -r "ArtaStudio" -b toggle,maximized_vert,maximized_horz');
+        return res.json({ success: true, action: 'maximize' });
+      }
+    }
+
+    res.json({ success: true, action: action || 'noop', message: 'Action processed' });
+  } catch (err: any) {
+    console.warn('[WindowManager] wmctrl call note:', err?.message);
+    res.json({ success: false, error: err?.message });
+  }
+});
+
 export default router;

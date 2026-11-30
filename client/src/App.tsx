@@ -430,6 +430,7 @@ export default function App() {
 
   // Reset layout to default (and exit fullscreen from AppImage & DOM)
   const handleResetLayout = () => {
+    // 1. Electron Preload IPC (if available)
     const desktop = (window as any).artastudioDesktop;
     if (desktop) {
       if (typeof desktop.restoreNormalWindow === 'function') {
@@ -438,12 +439,23 @@ export default function App() {
         desktop.exitFullscreen();
       }
     }
+
+    // 2. HTML5 Fullscreen Exit
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     }
+
+    // 3. Native Linux Window Manager Backend Trigger (wmctrl / OS level)
+    fetch('/api/system/window-manager', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'restore' }),
+    }).catch(() => {});
+
     setIsSidebarOpen(true);
     setIsChatOpen(true);
     setChatWidthPercent(45);
+    setIsFullscreen(false);
     setWindowToast(
       isDesktopApp
         ? 'Ukuran AppImage dikembalikan ke jendela normal (1440x900) & Split 45:55!'
@@ -465,6 +477,15 @@ export default function App() {
         document.exitFullscreen().catch(() => {});
       }
     }
+
+    // Trigger backend OS window toggle as well
+    fetch('/api/system/window-manager', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'fullscreen' }),
+    }).catch(() => {});
+
+    setIsFullscreen((prev) => !prev);
     setIsWindowMenuOpen(false);
   };
 
@@ -474,6 +495,14 @@ export default function App() {
     if (desktop && typeof desktop.minimize === 'function') {
       desktop.minimize();
     }
+
+    // Trigger backend OS minimize as fallback
+    fetch('/api/system/window-manager', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'minimize' }),
+    }).catch(() => {});
+
     setIsWindowMenuOpen(false);
   };
 
