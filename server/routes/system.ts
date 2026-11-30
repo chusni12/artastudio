@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { execFile, exec } from 'node:child_process';
 import { promisify } from 'node:util';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { broadcastWebSocketEvent } from '../ws';
@@ -202,12 +203,42 @@ router.post('/apply-update', async (_req: Request, res: Response) => {
     try {
       runGitOutput = await runGit(['pull', 'origin', 'main'], 60000);
     } catch (pullErr: any) {
-      // Jika git pull ditolak karena konflik editan lokal di HP/Termux atau untracked files, lakukan stash/rebase otomatis
+      // 1. Coba stash otomatis termasuk untracked files (-u)
       try {
+        await runGit(['config', 'user.name', 'ArtaStudio']).catch(() => {});
+        await runGit(['config', 'user.email', 'artastudio@local']).catch(() => {});
         await runGit(['stash', '-u'], 10000);
         runGitOutput = await runGit(['pull', 'origin', 'main'], 60000);
       } catch (retryErr: any) {
-        throw new Error(retryErr?.stderr || retryErr?.message || pullErr?.stderr || pullErr?.message);
+        // 2. Jika masih tertahan karena file untracked lokal (misal AGENTS.md, skript.md),
+        // amankan file lokal tersebut (rename ke .backup) lalu lanjutkan pull
+        const rawErr = String(retryErr?.stderr || retryErr?.message || pullErr?.stderr || pullErr?.message || '');
+        if (/untracked working tree files would be overwritten/i.test(rawErr)) {
+          const lines = rawErr.split('\n');
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (
+              trimmed &&
+              !trimmed.startsWith('error:') &&
+              !trimmed.startsWith('Please move') &&
+              !trimmed.startsWith('Aborting') &&
+              !trimmed.startsWith('From ') &&
+              !trimmed.startsWith('Updating') &&
+              !trimmed.startsWith('* branch')
+            ) {
+              try {
+                const targetFile = path.resolve(studioRoot, trimmed);
+                if (fs.existsSync(targetFile)) {
+                  fs.renameSync(targetFile, `${targetFile}.local-backup-${Date.now()}`);
+                }
+              } catch (_) {}
+            }
+          }
+          // Coba pull kembali setelah file untracked diamankan
+          runGitOutput = await runGit(['pull', 'origin', 'main'], 60000);
+        } else {
+          throw new Error(rawErr);
+        }
       }
     }
 
