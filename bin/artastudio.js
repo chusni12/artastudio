@@ -379,10 +379,25 @@ if (command === 'update' || command === 'latest' || command === 'upgrade') {
     try {
       execSync('git pull origin main', { cwd: projectRoot, stdio: 'inherit', shell: isWindows });
     } catch (pullErr) {
-      // Jika ada perubahan file lokal yang bentrok di Windows/Termux, amankan dengan stash lalu pull ulang
-      console.log('ℹ️ Mendeteksi perubahan file lokal, mengamankan dengan auto-stash & pull ulang...');
+      // Jika ada perubahan file lokal yang bentrok di Windows/Termux, amankan dengan auto-stash (-u) lalu pull ulang
+      console.log('ℹ️ Mendeteksi perubahan file lokal, mengamankan dengan auto-stash (-u) & pull ulang...');
       try {
-        execSync('git stash', { cwd: projectRoot, stdio: 'ignore', shell: isWindows });
+        try {
+          execSync('git config user.name "ArtaStudio"', { cwd: projectRoot, stdio: 'ignore', shell: isWindows });
+          execSync('git config user.email "artastudio@local"', { cwd: projectRoot, stdio: 'ignore', shell: isWindows });
+          execSync('git stash -u', { cwd: projectRoot, stdio: 'ignore', shell: isWindows });
+        } catch (_) {}
+
+        // Bersihkan atau backup file untracked yang menabrak merge jika masih ada (seperti AGENTS.md, skript.md)
+        for (const f of ['AGENTS.md', 'skript.md']) {
+          const p = path.join(projectRoot, f);
+          if (fs.existsSync(p)) {
+            try {
+              fs.unlinkSync(p);
+            } catch (_) {}
+          }
+        }
+
         execSync('git pull origin main', { cwd: projectRoot, stdio: 'inherit', shell: isWindows });
       } catch (retryErr) {
         throw new Error(pullErr.message);
