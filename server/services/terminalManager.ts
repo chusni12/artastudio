@@ -1,11 +1,19 @@
-import * as nodePty from 'node-pty';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn as cpSpawn } from 'node:child_process';
 import { WebSocket } from 'ws';
 import { syncProjectSkript } from './skriptService';
 
-const ptyModule: typeof nodePty = (nodePty as any).default || nodePty;
+let ptyModule: any = null;
+try {
+  ptyModule = require('node-pty');
+  if (ptyModule && ptyModule.default) {
+    ptyModule = ptyModule.default;
+  }
+} catch {
+  ptyModule = null;
+}
 
 export interface TerminalRoleMeta {
   role?: 'thinker' | 'worker';
@@ -15,7 +23,7 @@ export interface TerminalRoleMeta {
 export interface TerminalSession {
   id: string;
   projectPath: string;
-  ptyProcess: nodePty.IPty;
+  ptyProcess: any;
   ws?: WebSocket;
   bufferHistory: string[];
   lastActive: number;
@@ -202,14 +210,32 @@ Anda adalah AI Developer Agent yang bekerja di dalam ekosistem **ArtaStudio Suit
       ptyEnv.ARTASTUDIO_WORKER_ID = String(resolvedRole.workerId);
     }
 
-    // Spawn TRUE PTY BASH/CMD INTERAKTIF
-    const ptyProcess = ptyModule.spawn(shell, isWindows ? [] : ['-l'], {
-      name: 'xterm-256color',
-      cols: Math.max(cols || 100, 80),
-      rows: Math.max(rows || 30, 24),
-      cwd,
-      env: ptyEnv,
-    });
+    // Spawn TRUE PTY jika modul node-pty tersedia, atau fallback ke child_process interaktif
+    let ptyProcess: any;
+    if (ptyModule && typeof ptyModule.spawn === 'function') {
+      ptyProcess = ptyModule.spawn(shell, isWindows ? [] : ['-l'], {
+        name: 'xterm-256color',
+        cols: Math.max(cols || 100, 80),
+        rows: Math.max(rows || 30, 24),
+        cwd,
+        env: ptyEnv,
+      });
+    } else {
+      const cp = cpSpawn(shell, isWindows ? [] : ['-i'], {
+        cwd,
+        env: ptyEnv,
+        shell: isWindows,
+      });
+      const dataListeners: ((d: string) => void)[] = [];
+      cp.stdout?.on('data', (c: Buffer) => dataListeners.forEach((fn) => fn(c.toString())));
+      cp.stderr?.on('data', (c: Buffer) => dataListeners.forEach((fn) => fn(c.toString())));
+      ptyProcess = {
+        onData: (fn: (d: string) => void) => dataListeners.push(fn),
+        write: (d: string) => cp.stdin?.write(d),
+        resize: () => {},
+        kill: (sig?: string) => cp.kill((sig as any) || 'SIGTERM'),
+      };
+    }
 
     const initialAgent = extractAgentName(initialCmd);
     const session: TerminalSession = {

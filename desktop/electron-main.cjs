@@ -222,6 +222,13 @@ async function ensureServerRunning() {
 
   console.log(`[ArtaStudio Desktop] Spawning background server on port ${PORT}...`);
 
+  const serverBundle = [
+    path.join(resourcesDir, 'dist-server', 'index.cjs'),
+    path.join(projectRoot, 'dist-server', 'index.cjs'),
+    path.join(__dirname, '..', 'dist-server', 'index.cjs'),
+    path.join(process.resourcesPath || '', 'dist-server', 'index.cjs')
+  ].find((p) => p && fs.existsSync(p));
+
   const serverJs = path.join(resourcesDir, 'server', 'index.js');
   const binScript = path.join(resourcesDir, 'bin', 'artastudio.js');
   const serverTs = path.join(resourcesDir, 'server', 'index.ts');
@@ -235,8 +242,18 @@ async function ensureServerRunning() {
 
   let cmd = 'node';
   let args = [];
+  let useShell = process.platform === 'win32';
 
-  if (fs.existsSync(serverJs)) {
+  if (serverBundle) {
+    // Jalankan server bundle mandiri menggunakan Electron itu sendiri (process.execPath)
+    // dengan flag ELECTRON_RUN_AS_NODE=1. Ini bekerja 100% instan di Windows/Linux
+    // tanpa perlu install Node.js/npm sama sekali di komputer user!
+    console.log(`[ArtaStudio Desktop] Using embedded server bundle: ${serverBundle}`);
+    cmd = process.execPath;
+    args = [serverBundle];
+    env.ELECTRON_RUN_AS_NODE = '1';
+    useShell = false;
+  } else if (fs.existsSync(serverJs)) {
     args = [serverJs];
   } else if (fs.existsSync(binScript)) {
     args = [binScript];
@@ -262,7 +279,7 @@ async function ensureServerRunning() {
       cwd: spawnCwd,
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
-      shell: process.platform === 'win32'
+      shell: useShell
     });
 
     if (serverProcess.stdout) {

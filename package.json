@@ -10,7 +10,9 @@
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite client --port 5173",
-    "build": "vite build client",
+    "build:client": "vite build client",
+    "build:server": "esbuild server/index.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist-server/index.cjs --define:import.meta=import_meta --banner:js=\"const import_meta = { url: typeof __filename !== 'undefined' ? require('url').pathToFileURL(__filename).href : '' };\" --external:node-pty",
+    "build": "npm run build:client && npm run build:server",
     "postinstall": "npm run build",
     "start": "node bin/artastudio.js"
   },

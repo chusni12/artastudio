@@ -50,6 +50,13 @@
         ]
       },
       {
+        "from": "../dist-server",
+        "to": "dist-server",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
         "from": "../server",
         "to": "server",
         "filter": [
